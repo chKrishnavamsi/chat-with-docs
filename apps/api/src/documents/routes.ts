@@ -6,6 +6,7 @@ import type { Config } from '../config.js';
 import type { Db } from '../db/db.js';
 import type { IngestWorker } from '../ingest/worker.js';
 import * as documents from './service.js';
+import { uploadSlots } from './upload-slots.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -53,12 +54,14 @@ export function documentsRouter(db: Db, config: Config, worker: IngestWorker): R
   // Before the file is read, so a refused upload costs next to nothing.
   const uploadLimit = rateLimit({ windowMs: 60 * 60_000, max: 30, key: (req) => req.userId });
   const receive = receiveFile(config.maxBytes);
+  // First, so an upload turned away here does not count towards the hourly limit.
+  const slot = uploadSlots({ total: 4, perUser: 2 });
 
   router.get('/', async (req, res) => {
     res.json(await documents.listDocuments(db, req.userId));
   });
 
-  router.post('/', uploadLimit, receive, async (req, res) => {
+  router.post('/', slot, uploadLimit, receive, async (req, res) => {
     const onConflict: unknown = req.body?.onConflict;
     if (onConflict !== undefined && onConflict !== 'replace' && onConflict !== 'keep') {
       throw new HttpError(400, 'invalid_input', 'onConflict must be "replace" or "keep".');
@@ -68,7 +71,7 @@ export function documentsRouter(db: Db, config: Config, worker: IngestWorker): R
     res.status(created ? 201 : 200).json(document);
   });
 
-  router.post('/:id/versions', uploadLimit, receive, async (req: Request<{ id: string }>, res) => {
+  router.post('/:id/versions', slot, uploadLimit, receive, async (req: Request<{ id: string }>, res) => {
     const document = await documents.newVersion(db, req.userId, req.params.id, upload(req));
     worker.enqueue(req.userId, document.id, document.version);
     res.json(document);

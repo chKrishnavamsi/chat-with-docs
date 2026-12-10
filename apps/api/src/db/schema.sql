@@ -39,8 +39,11 @@ CREATE TABLE IF NOT EXISTS documents (
   unreadable_pages int[] NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  attempts int NOT NULL DEFAULT 0, -- times processing of this version has been started
   UNIQUE (id, user_id)
 );
+-- For databases created before the column existed.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS documents_user_idx ON documents (user_id);
 
 CREATE TABLE IF NOT EXISTS chunks (

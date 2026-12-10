@@ -1,3 +1,5 @@
+import { request as httpRequest, type ClientRequest, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { DocumentDto } from '@cwyd/shared';
 import type { Express } from 'express';
 import request from 'supertest';
@@ -5,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDb, type Db } from '../src/db/db.js';
+import { fileName } from '../src/documents/service.js';
 import type { Embedder } from '../src/ingest/embedder.js';
 import { createWorker, type WorkerDeps } from '../src/ingest/worker.js';
 import { fakeEmbedder } from './fakes.js';
@@ -244,6 +247,13 @@ describe('upload and processing', () => {
     expect(file.headers['content-disposition']).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
   });
 
+  test('bidirectional control characters are removed from filenames', async () => {
+    const controls = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+    expect(fileName(`in${controls}voice.txt`)).toBe('invoice.txt');
+    // As multer hands it over: UTF-8 bytes read as latin1.
+    expect((await uploaded('invoice\u202efdp.txt', 'Hi.')).name).toBe('invoicefdp.txt');
+  });
+
   test('a PDF is served inline; everything else is a download', async () => {
     const bytes = await pdf([[{ x: 60, y: 100, text: 'Hi.' }]]);
     const a = await uploaded('a.pdf', bytes);
@@ -261,6 +271,140 @@ describe('upload and processing', () => {
       expect(download.headers['content-disposition']).toMatch(/^attachment;/);
       expect(download.headers['x-content-type-options']).toBe('nosniff');
     }
+  });
+});
+
+describe('uploads in flight', () => {
+  let server: Server;
+  const open: ClientRequest[] = [];
+  beforeEach(async () => {
+    server = app.listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+  });
+  afterEach(() => {
+    for (const req of open.splice(0)) req.destroy();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  const HEAD = '--XX\r\nContent-Disposition: form-data; name="file"; filename="held.txt"\r\n\r\nheld ';
+
+  /** Starts an upload and stops half way through its body. */
+  async function hold(user: User) {
+    const arrived = new Promise((resolve) => server.once('request', resolve));
+    const req = httpRequest({
+      port: (server.address() as AddressInfo).port,
+      method: 'POST',
+      path: '/api/documents',
+      headers: { cookie: user.cookie, 'content-type': 'multipart/form-data; boundary=XX' },
+    });
+    open.push(req);
+    const status = new Promise<number>((resolve) => {
+      req.on('response', (res) => (res.resume(), resolve(res.statusCode!)));
+      req.on('error', () => resolve(0));
+    });
+    req.write(HEAD);
+    await arrived;
+    // The session lookup is queued ahead of this query, so afterwards the upload holds its slot.
+    await db.asSystem((q) => q.query('select 1'));
+    await new Promise((resolve) => setImmediate(resolve));
+    return { finish: (tail = '\r\n--XX--\r\n') => (req.end(tail), status), abort: () => req.destroy() };
+  }
+
+  test('a user may have two at a time, and the server four, on both upload routes', async () => {
+    const doc = await uploaded('a.txt', 'A.');
+    await worker.idle();
+    const first = await hold(alice);
+    await hold(alice);
+    const third = await as(alice).upload('b.txt', 'B.');
+    expect(third.status).toBe(429);
+    expect(third.body.error.code).toBe('too_many_uploads');
+    expect(Number(third.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await as(alice).upload('a.txt', 'A2.', undefined, `/api/documents/${doc.id}/versions`)).status).toBe(429);
+
+    await hold(bob);
+    await hold(bob);
+    const carol = await signUp('carol@example.test');
+    expect((await as(carol).upload('c.txt', 'C.')).status).toBe(429);
+
+    expect(await first.finish()).toBe(201);
+    await uploaded('c.txt', 'C.', carol);
+  });
+
+  test('an aborted upload frees its slot', async () => {
+    const first = await hold(alice);
+    await hold(alice);
+    expect((await as(alice).upload('b.txt', 'B.')).status).toBe(429);
+    first.abort();
+    await vi.waitFor(async () => expect((await as(alice).upload('b.txt', 'B.', 'keep')).status).toBe(201));
+  });
+
+  test('failed uploads free their slots', async () => {
+    const first = await hold(alice);
+    await hold(alice);
+    // The closing boundary never comes.
+    expect(await first.finish('')).toBe(400);
+    for (let i = 0; i < 3; i++) expect((await as(alice).upload('empty.txt', '')).status).toBe(400);
+    await uploaded('b.txt', 'B.');
+  });
+});
+
+describe('processing safeguards', () => {
+  test.each([
+    ['too few vectors', async (texts: string[]) => (await fakeEmbedder().embed(texts)).slice(1)],
+    ['vectors of the wrong size', async (texts: string[]) => texts.map(() => [1, 0, 0])],
+  ])('%s fail the document instead of being stored', async (_, embed) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    start({ embedder: { embed, embedQuery: async () => [] } });
+    await uploaded('a.txt', 'One sentence.');
+    await worker.idle();
+    expect((await listed())[0]).toMatchObject({ status: 'failed', error: expect.stringMatching(/upload it again/i) });
+    expect(await chunkTexts()).toEqual([]);
+    expect(log.mock.calls.join()).toContain('Error');
+  });
+
+  const leftProcessing = (attempts: number) =>
+    db.asSystem((q) =>
+      q.query(
+        `insert into documents (user_id, name, kind, file, size, attempts) values ($1, 'left.txt', 'txt', $2, 9, $3)`,
+        [alice.id, Buffer.from('Left over'), attempts],
+      ),
+    );
+  const attempts = async () =>
+    (await db.asSystem((q) => q.query<{ attempts: number }>('select attempts from documents'))).rows[0]!.attempts;
+
+  test('an attempt is counted before the work starts, and a new version starts again', async () => {
+    const held = gate.hold('Counted');
+    const doc = await uploaded('a.txt', 'Counted.');
+    await held.running;
+    expect(await attempts()).toBe(1);
+    held.release();
+    await worker.idle();
+    const next = gate.hold('Again');
+    await as(alice).upload('a.txt', 'Again.', 'replace');
+    await next.running;
+    expect(await attempts()).toBe(1);
+    next.release();
+  });
+
+  test('resume() retries a document that has been tried once', async () => {
+    await leftProcessing(1);
+    await worker.resume();
+    await worker.idle();
+    expect((await listed())[0]).toMatchObject({ status: 'ready' });
+  });
+
+  test('resume() gives up on a document after two attempts', async () => {
+    const embed = vi.fn(fakeEmbedder().embed);
+    start({ embedder: { embed, embedQuery: async () => [] } });
+    await leftProcessing(2);
+    await worker.resume();
+    await worker.idle();
+    expect((await listed())[0]).toMatchObject({
+      status: 'failed',
+      error: expect.stringMatching(/could not be processed/),
+    });
+    expect(embed).not.toHaveBeenCalled();
   });
 });
 

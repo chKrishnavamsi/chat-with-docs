@@ -31,7 +31,9 @@ export function fileName(raw: string): string {
       // Not UTF-8 after all.
     }
   }
-  const base = clean(name.split(/[/\\]/).pop()!).replace(/\s+/g, ' ').trim();
+  // Bidirectional controls can make a name read as something it is not.
+  const visible = clean(name.split(/[/\\]/).pop()!).replace(/[\u202a-\u202e\u2066-\u2069]/g, '');
+  const base = visible.replace(/\s+/g, ' ').trim();
   return [...base].slice(0, MAX_NAME).join('') || 'document';
 }
 
@@ -55,7 +57,7 @@ export async function listDocuments(db: Db, userId: string): Promise<DocumentDto
 async function replace(q: Queryable, documentId: string, upload: Upload): Promise<DocumentDto> {
   const updated = await q.query<Row>(
     `UPDATE documents SET version = version + 1, name = $2, kind = $3, file = $4, size = $5,
-       status = 'processing', error = NULL, pages = NULL, unreadable_pages = '{}', updated_at = now()
+       status = 'processing', attempts = 0, error = NULL, pages = NULL, unreadable_pages = '{}', updated_at = now()
      WHERE id = $1 RETURNING ${COLUMNS}`,
     [documentId, upload.name, guessKind(upload), upload.bytes, upload.bytes.length],
   );

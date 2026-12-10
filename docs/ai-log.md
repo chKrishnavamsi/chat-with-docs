@@ -56,3 +56,11 @@ the fix.
   heuristics were written for.
 - Fix: associate only on positive evidence (a repeated header or typeface, a gap tighter than the
   rows), write pipes in cells as a different character, and honour gridBefore. Each input is a test.
+
+## 2026-12-10, Task 4: uploads were buffered in memory with no limit on how many at once
+
+- Wrong: the builder capped each file at 25 MB and uploads at 30 an hour, but not how many could be
+  in flight. Each is held in memory until the database is free, so one user's parallel uploads could
+  hold about 750 MB and take the server down.
+- Caught: code review.
+- Fix: at most 2 uploads at a time per user and 4 in all, refused with 429 before the body is read.

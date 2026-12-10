@@ -25,6 +25,9 @@ export interface IngestWorker {
 }
 
 const EMBED_STEP = 32;
+const DIMENSIONS = 384;
+/** A document that has twice taken the process down with it is not tried again. */
+const MAX_ATTEMPTS = 2;
 const INSERT_STEP = 100;
 
 export function createWorker(deps: WorkerDeps): IngestWorker {
@@ -42,9 +45,11 @@ export function createWorker(deps: WorkerDeps): IngestWorker {
     });
 
   async function process(userId: string, documentId: string, version: number): Promise<void> {
+    // Counted first, in its own transaction, so that it stands if the work kills the process.
     const document = await db.asUser(userId, async (q) => {
       const found = await q.query<{ name: string; file: Uint8Array }>(
-        `SELECT name, file FROM documents WHERE id = $1 AND version = $2 AND status = 'processing'`,
+        `UPDATE documents SET attempts = attempts + 1
+         WHERE id = $1 AND version = $2 AND status = 'processing' RETURNING name, file`,
         [documentId, version],
       );
       return found.rows[0];
@@ -60,6 +65,10 @@ export function createWorker(deps: WorkerDeps): IngestWorker {
       // A long document that has since been replaced or deleted is not worth finishing.
       if (!(await isCurrent(userId, documentId, version))) return;
       vectors.push(...(await embedder.embed(result.chunks.slice(i, i + EMBED_STEP).map((c) => c.text))));
+    }
+    // A missing vector would be stored as NULL and that passage would silently never be found.
+    if (vectors.length !== result.chunks.length || vectors.some((v) => v.length !== DIMENSIONS)) {
+      throw new Error('The embedder returned unusable vectors.');
     }
     await save(userId, documentId, version, result, vectors);
   }
@@ -134,11 +143,16 @@ export function createWorker(deps: WorkerDeps): IngestWorker {
   return {
     enqueue,
     async resume() {
-      const left = await db.asSystem((q) =>
-        q.query<{ id: string; user_id: string; version: number }>(
+      const left = await db.asSystem(async (q) => {
+        await q.query(
+          `UPDATE documents SET status = 'failed', error = $2, updated_at = now()
+           WHERE status = 'processing' AND attempts >= $1`,
+          [MAX_ATTEMPTS, 'This file could not be processed: the server stopped each time it tried.'],
+        );
+        return q.query<{ id: string; user_id: string; version: number }>(
           `SELECT id, user_id, version FROM documents WHERE status = 'processing' ORDER BY updated_at`,
-        ),
-      );
+        );
+      });
       for (const row of left.rows) enqueue(row.user_id, row.id, row.version);
     },
     async idle() {
