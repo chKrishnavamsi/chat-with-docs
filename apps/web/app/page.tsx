@@ -110,7 +110,10 @@ export default function Workspace() {
         <div className={`min-h-0 min-w-0 md:block ${view === 'chat' ? '' : 'hidden'}`}>
           <Chat
             documents={documents}
-            onCite={setSource}
+            onCite={(citation) => {
+              setSource(citation);
+              void loadDocuments();
+            }}
             onUpload={() => {
               setView('documents');
               document.getElementById(UPLOAD_INPUT_ID)?.click();

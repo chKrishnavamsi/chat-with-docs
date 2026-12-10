@@ -66,11 +66,12 @@ export function Message({ message, onCite, onAskAgain }: Props) {
   };
   return (
     <article className={`rounded-2xl p-4 ${look.box}`}>
-      <h3 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${outOfDate ? 'text-warn' : look.tone}`}>
+      <h3 className={`mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold ${look.tone}`}>
         <span aria-hidden="true" className="grid size-5 place-items-center rounded-full border border-current text-xs">
-          {outOfDate ? '↻' : look.icon}
+          {look.icon}
         </span>
-        {outOfDate ? 'Out of date' : look.title}
+        {look.title}
+        {outOfDate && <span className="bg-warn-soft text-warn border-warn-line rounded-full border px-2 text-xs">Out of date</span>}
       </h3>
       {outOfDate && (
         <div className="bg-warn-soft text-warn mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm">

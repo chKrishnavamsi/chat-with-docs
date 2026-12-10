@@ -124,3 +124,12 @@ the fix.
   request that returned 404.
 - Caught: reading the browser's network log while trying the built app.
 - Fix: a plain link with a full page load.
+
+## 2026-12-11, Task 7: the source viewer kept a deleted document's quote on screen
+
+- Wrong: the builder's viewer, left open on a document that was then deleted, still showed the quoted
+  text, the file name and the section, and said that only the quote remained. Deleting is meant to
+  remove what was quoted too.
+- Caught: code review.
+- Fix: once the document has left the list the viewer shows only that it was deleted with its quotes,
+  and opening a source reloads the list. A test renders the viewer without the document.

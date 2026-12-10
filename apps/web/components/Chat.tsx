@@ -10,6 +10,7 @@ import {
 } from '@cwyd/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiFailure, askQuestion } from '../lib/api';
+import { latestOnly } from '../lib/latest';
 import { Dialog } from './Dialog';
 import { Message } from './Message';
 
@@ -125,14 +126,18 @@ export function Chat({ documents, onCite, onUpload }: Props) {
     setCurrentId(id);
   }, []);
 
+  // Two loads of a conversation can finish out of order, and the older one lacks the newest answer.
+  const takeLoad = useRef(latestOnly()).current;
+
   const load = useCallback(async (id: string) => {
+    const isLatest = takeLoad();
     try {
       const list = await api<MessageDto[]>(`/api/conversations/${id}/messages`);
-      if (current.current === id) setThread({ id, messages: list });
+      if (isLatest() && current.current === id) setThread({ id, messages: list });
     } catch (failure) {
-      if (current.current === id) setError((failure as Error).message);
+      if (isLatest() && current.current === id) setError((failure as Error).message);
     }
-  }, []);
+  }, [takeLoad]);
 
   const loadConversations = useCallback(() => api<ConversationDto[]>('/api/conversations'), []);
 

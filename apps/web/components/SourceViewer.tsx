@@ -130,29 +130,35 @@ export function SourceViewer({ citation, documents, onClose }: Props) {
       <div className="border-line flex items-start justify-between gap-2 border-b p-3">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold break-words">
-            Source {citation.n}: {citation.name}
+            Source {citation.n}
+            {doc && `: ${citation.name}`}
           </h2>
-          <p className="text-muted text-xs break-words">
-            {[location(citation), `version ${citation.version}`].filter(Boolean).join(' · ')}
-          </p>
+          {doc && (
+            <p className="text-muted text-xs break-words">
+              {[location(citation), `version ${citation.version}`].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
         <button ref={close} type="button" className="btn shrink-0" onClick={onClose}>
           Close
         </button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+        {/* Delete means gone: nothing of a document, name and headings included, once it has left the list. */}
         {/* A passage shown to be read in full can be long: it scrolls rather than hiding the file. */}
-        <blockquote
-          tabIndex={0}
-          aria-label="Quoted text"
-          className="border-accent bg-accent-soft max-h-40 shrink-0 overflow-y-auto rounded-r-lg border-l-4 px-3 py-2 text-sm break-words whitespace-pre-wrap"
-        >
-          {citation.quote}
-        </blockquote>
+        {doc && (
+          <blockquote
+            tabIndex={0}
+            aria-label="Quoted text"
+            className="border-accent bg-accent-soft max-h-40 shrink-0 overflow-y-auto rounded-r-lg border-l-4 px-3 py-2 text-sm break-words whitespace-pre-wrap"
+          >
+            {citation.quote}
+          </blockquote>
+        )}
         {documents === null ? (
           <p className="text-muted text-sm">Loading…</p>
         ) : !doc ? (
-          <p className="text-muted text-sm">This document has been deleted. Only the quoted text above remains.</p>
+          <p className="text-muted text-sm">This document was deleted, along with what was quoted from it.</p>
         ) : replaced ? (
           <p className="bg-warn-soft text-warn rounded-lg px-3 py-2 text-sm">
             This quote is from version {citation.version}. The document is now at version {doc.version}, so the old file
