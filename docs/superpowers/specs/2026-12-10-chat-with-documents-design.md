@@ -1,0 +1,125 @@
+# Chat With Your Documents: Design
+
+## Intent
+A ViralLens take-home, due 48 hours from the brief. Anyone can sign up, upload documents and
+ask questions about them. Reviewers will test it with documents we have not seen. It should be
+the first version we would actually ship.
+
+User promises, in priority order:
+1. A wrong answer is worse than no answer, and every answer shows its source.
+2. Nobody else ever sees a user's documents or anything taken from them.
+3. A newer version replaces the old one in answers.
+4. Long PDFs full of tables work.
+5. Documents written by other people may be hostile.
+6. Delete means gone.
+
+**Anti-goals:** a plausible answer with no source; a demo that only works on prepared files.
+
+## Constraints
+- TypeScript throughout. Next.js + Tailwind frontend, Express backend.
+- No ready-made "chat with your docs" product or template. Secrets stay out of the repo.
+- One command starts everything, with no Docker or database install. Deploy-ready.
+- One required secret: `ANTHROPIC_API_KEY`.
+- Submission: commit history, README, CLAUDE.md and prompts, one real AI mistake and how it
+  was caught, demo video (recorded by the candidate; we supply a script).
+
+## Approaches considered
+| Approach | Trade-off | Verdict |
+|---|---|---|
+| Postgres + pgvector, embedded (PGlite) by default, real Postgres via `DATABASE_URL` | One store, so isolation and deletion are single transactions. PGlite is single-process. | **Chosen** |
+| Hosted Postgres only (Supabase/Neon) | Production-like, but reviewers need an account and keys. | Rejected |
+| SQLite plus a separate vector store | Two stores to keep consistent on delete and replace. | Rejected |
+
+## Architecture
+npm workspaces: `apps/web` (Next.js static export), `apps/api` (Express), `packages/shared`
+(types and zod schemas). In production Express serves the built frontend and `/api` on one
+origin: one process, one port, no CORS. In development Next rewrites `/api` to Express.
+
+`npm start` installs nothing extra: it builds and runs. Data lives in `./data` (gitignored).
+
+API modules, each testable alone: `auth`, `documents`, `ingest` (extract, chunk, embed),
+`retrieval`, `answer` (draft, verify), `db`, `llm` (the only code that calls Anthropic).
+
+## Accounts and privacy
+- Email + password (Node `scrypt`), server-side sessions, `httpOnly`, `SameSite=Lax` cookie,
+  `Secure` in production. Origin check on state-changing requests.
+- Every query is scoped by user id, **and** Postgres row-level security enforces it again under
+  a non-superuser role, so a forgotten `WHERE` returns nothing.
+- Another user's id returns 404, never 403.
+- Logs carry ids and timings, never document text, questions or answers.
+- Rate limits on sign-in, upload and ask; per-user caps on documents, size and daily questions,
+  because anyone can sign up and every question costs money.
+- No response or retrieval cache shared between users.
+
+## Documents
+- PDF, DOCX, TXT, Markdown. Max 25 MB and 500 pages. Type checked by content, not extension.
+- PDF text is extracted with positions (pdfjs) and rebuilt into lines and table columns.
+  Chunks keep page number and heading; tables are not split mid-row, and a continued table
+  repeats its header row.
+- Pages with no text layer (scans) are listed to the user as unreadable. A file with none is
+  rejected. No OCR in v1.
+- Processing runs in the background with visible status: processing, ready, failed (with a
+  reason). Work interrupted by a restart is resumed.
+- The original file is stored in the database, so deletion is one transaction.
+
+## Versions and deletion
+- Uploading a file with the same name, or using "Upload new version" on a document, makes a
+  new version. The old version stops being searched the moment the upload is accepted, and its
+  file, text and vectors are deleted. If processing fails, the document shows failed; the old
+  version does not come back.
+- Delete removes the file, chunks and vectors, **and** redacts the text and quotes of every
+  past answer that used that document. The user's own questions stay until they delete the chat.
+- Answers from a superseded version are labelled as such, and excluded from later model context.
+- An answer in flight re-checks its sources still exist before it is saved.
+- Users can delete a conversation, a document, or their whole account.
+- Known limit, stated in the README: database pages and any host backups are reclaimed later,
+  not instantly.
+
+## Answering
+1. **Rewrite** a follow-up into a standalone search question (small model).
+2. **Retrieve:** vector search (local `bge-small-en-v1.5`, so no document text goes to an
+   embedding company) plus Postgres full-text search, merged by reciprocal rank fusion, within
+   the user's current documents. Neighbouring chunks are included.
+3. **Draft** (`claude-sonnet-5-5`) with the Anthropic citations feature: each source chunk is a
+   citable block, so quoted text is verbatim from what we supplied. The model must say it
+   cannot answer when the sources do not support it.
+4. **Approve** (`claude-opus-5-5`, chief approver): receives the question, the draft, the cited
+   chunks and the original PDF pages (to catch misread tables). Returns approve, or reject
+   with reasons.
+5. A rejected draft gets one revision. A second rejection, an uncited claim, or any API error
+   ends in "I couldn't answer this reliably", with the closest passages to read directly.
+
+The user sees progress stages, not a stream of unverified text. Each citation shows document,
+version, page and quote, and opens the original at that page.
+
+**Hostile documents:** document text is passed only as source blocks, never as instructions.
+The models get no tools and no web access. Answers render as plain text and safe Markdown with
+no links or images, so nothing can leak out through a URL. The approver also rejects answers
+that follow instructions found in a document.
+
+Models are set by environment variables.
+
+## Screens
+Sign up / sign in. One workspace: document list (upload, status, new version, delete) beside a
+chat with citations, and a source viewer. Usable on a phone.
+
+## Testing
+- Test-first with a fake LLM and fake embedder: isolation between two users (including RLS with
+  the `WHERE` removed), version replacement, deletion and redaction, chunking of tables,
+  rejection and refusal paths.
+- An evaluation script with sample documents (tables, a newer version, an injected
+  instruction, unanswerable questions) run against the real API once a key is present.
+- A browser walkthrough of the whole flow before submission.
+
+## Not building (v1)
+OCR, sharing or teams, email verification and password reset, streaming, other file types,
+a job queue service, billing. Each gets its reason in the README.
+
+## Build workflow
+Superpowers subagent-driven development: a builder agent per task, then **Opus 5.5 as chief
+approver** reviews it against this document before the next task starts, and again over the
+whole branch at the end. Rules go in `CLAUDE.md`; real AI mistakes are logged in
+`docs/ai-log.md` as they happen.
+
+## Left to the builder
+Chunk sizes, retrieval counts, rate limit values, UI styling, library versions.
