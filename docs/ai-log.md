@@ -28,3 +28,20 @@ the fix.
   Express's final handler, which replaces the Content-Security-Policy with its own.
 - Caught: the header test for `/` failed on its first run against the implementation.
 - Fix: the JSON 404 now covers every path, so each response keeps the app's headers.
+
+## 2026-12-10, Task 3: a centred table header became a column of its own
+
+- Wrong: the builder's PDF table reconstruction assumed header cells overlap the values under them.
+  A centred header did not, so it formed an extra column: values sat under an empty heading and
+  "Description" named nothing. The hand-drawn test PDFs, all neatly left-aligned, passed.
+- Caught: printing an HTML price table to PDF with a browser engine and reading the output. The same
+  run showed rows with two wrapped cells split in two.
+- Fix: a column filled only by the header is joined to its neighbour with no header; wrapped lines
+  may fill several cells. Regression tests reproduce both layouts.
+
+## 2026-12-10, Task 3: splitting a long unbroken string took quadratic time
+
+- Wrong: the chunker looked for a space with a backward search over the whole string for every piece.
+  An uploaded file with millions of characters and no spaces would have stalled the server.
+- Caught: the builder's self-review; a test with 8 million characters then timed out.
+- Fix: the search is limited to the current window.
