@@ -227,7 +227,8 @@ describe('request security', () => {
     const res = await request(app).get(url);
     expect(res.headers['content-security-policy']).toBe(
       "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'",
+        "img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; " +
+        "base-uri 'self'; form-action 'self'",
     );
     expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
@@ -292,6 +293,29 @@ describe('rate limits', () => {
     expect((await login()).status).toBe(429);
     expect((await login(' ADA@example.test')).status).toBe(429);
     expect((await login('other@example.test')).status).toBe(401);
+  });
+
+  // No password: refused as invalid before any hashing, but still counted.
+  const attempt = (email: string) => request(app).post('/api/auth/login').send({ email });
+
+  test('one IP rotating emails is 429 after 60 logins', async () => {
+    for (let i = 0; i < 60; i++) expect((await attempt(`u${i}@example.test`)).status).toBe(400);
+    const res = await login('fresh@example.test');
+    expect(res.status).toBe(429);
+    expect(res.body.error.code).toBe('rate_limited');
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  test('a login refused for the IP is not counted against the email', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const minutes = (n: number) => vi.setSystemTime(new Date(Date.UTC(2030, 0, 1, 0, n)));
+    minutes(0);
+    for (let i = 0; i < 60; i++) await attempt(`u${i}@example.test`);
+    minutes(10);
+    for (let i = 0; i < 10; i++) expect((await attempt(EMAIL)).status).toBe(429);
+    // The IP's window has ended. Had those been counted, the email's would still be full.
+    minutes(15);
+    expect((await attempt(EMAIL)).status).toBe(400);
   });
 
   test('a window ends and the count starts again', () => {

@@ -28,6 +28,8 @@ export function authRouter(db: Db, config: Config): Router {
   const decoy = hashPassword(randomBytes(32).toString('base64'));
 
   const signupLimit = rateLimit({ windowMs: 60 * MINUTE, max: 5, key: (req) => req.ip ?? '' });
+  // First in line: it caps the hashing one client can ask for and the keys it can add below.
+  const loginIpLimit = rateLimit({ windowMs: 15 * MINUTE, max: 60, key: (req) => req.ip ?? '' });
   const loginLimit = rateLimit({
     windowMs: 15 * MINUTE,
     max: 10,
@@ -63,7 +65,7 @@ export function authRouter(db: Db, config: Config): Router {
     res.status(201).json(user);
   });
 
-  router.post('/login', loginLimit, async (req, res) => {
+  router.post('/login', loginIpLimit, loginLimit, async (req, res) => {
     const { email, password } = parse(loginSchema, req.body);
     const found = await db.asSystem((q) =>
       q.query<UserDto & { password_hash: string }>('SELECT id, email, password_hash FROM users WHERE email = $1', [email]),

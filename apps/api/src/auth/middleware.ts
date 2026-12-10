@@ -67,6 +67,9 @@ export function securityHeaders(): RequestHandler {
       "connect-src 'self'",
       "frame-src 'self'",
       "frame-ancestors 'self'",
+      // Neither falls back to default-src.
+      "base-uri 'self'",
+      "form-action 'self'",
     ].join('; '),
     'X-Frame-Options': 'SAMEORIGIN',
     'X-Content-Type-Options': 'nosniff',
