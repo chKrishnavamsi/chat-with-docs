@@ -1,5 +1,5 @@
 // Finds the passages that may answer a question: by meaning (vectors) and by words (full text),
-// because each misses what the other finds, such as an exact identifier.
+// because each misses what the other finds. Identifiers in the question are searched for as well.
 import type { Db } from '../db/db.js';
 import type { Embedder } from '../ingest/embedder.js';
 import type { Kind } from '../ingest/text.js';
@@ -17,7 +17,7 @@ export type Source = {
   blocks: string[];
 };
 
-/** Taken from each of the two searches. */
+/** Taken from each of the searches. */
 const CANDIDATES = 20;
 /** The usual damping constant of reciprocal rank fusion. */
 const RRF_K = 60;
@@ -39,11 +39,33 @@ function anyWord(query: string): string {
     .join(' or ');
 }
 
+/** What may stand between the letters and digits of one identifier. A table's cell border may not. */
+const JOINT = '[-‐‑‒–—._/#: \t\n]';
+
+/**
+ * One pattern for each word of the question that contains a digit, such as INV-20931 or §4.2.
+ * Full-text search reads "INV-20931" as "inv" and "-20931", so it misses the other spellings. The
+ * patterns accept them: letters and digits may be joined (INV20931) or separated (INV 20931), and a
+ * number on its own matches. Two numbers must stay separated, so that 4.2 is not 42.
+ */
+function identifiers(query: string): string[] {
+  const words = query.split(/[\s\u0000]+/).filter((word) => /\p{N}/u.test(word));
+  return words.map((word) => {
+    // Letters and digits only, so nothing needs escaping.
+    const parts = word.match(/\p{L}+|\p{N}+/gu)!;
+    const pattern = parts.reduce((joined, part, i) => {
+      const bothDigits = /^\p{N}/u.test(part) && /^\p{N}/u.test(parts[i - 1]!);
+      return `${joined}${JOINT}${bothDigits ? '{1,3}' : '{0,3}'}${part}`;
+    });
+    return `(^|[^[:alnum:]])${pattern}($|[^[:alnum:]])`;
+  });
+}
+
 // One statement, so that every part sees the same version of every document.
-// $1 query vector, $2 keyword query, $3 how many sources at most.
+// $1 query vector, $2 keyword query, $3 how many sources at most, $4 identifier patterns.
 const SEARCH = `
 WITH ready AS NOT MATERIALIZED (
-  SELECT c.id, c.document_id, c.ordinal, c.embedding, c.tsv
+  SELECT c.id, c.document_id, c.ordinal, c.embedding, c.tsv, c.text
   FROM chunks c JOIN documents d ON d.id = c.document_id
   WHERE d.status = 'ready'
 ),
@@ -58,18 +80,35 @@ by_words AS (
   WHERE tsv @@ words
   ORDER BY rank LIMIT ${CANDIDATES}
 ),
-best AS (
-  -- Equal scores: the keyword match goes first.
+by_identifiers AS (
+  -- Passages that contain every identifier of the question.
   SELECT id, row_number() OVER (
+    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', $2)) DESC, embedding <=> $1::vector, id
+  ) AS rank
+  FROM ready
+  WHERE jsonb_array_length($4::jsonb) > 0
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text($4::jsonb) AS p(pattern) WHERE ready.text !~* p.pattern)
+  ORDER BY rank LIMIT ${CANDIDATES}
+),
+fused AS (
+  -- Equal scores: the match by words goes first.
+  SELECT id, bool_or(rank = 1) AS first_in_a_list, row_number() OVER (
     ORDER BY sum(1.0 / (${RRF_K} + rank)) DESC, min(rank) FILTER (WHERE words) NULLS LAST, id
   ) AS rank
   FROM (
     SELECT id, rank, false AS words FROM by_vector
     UNION ALL
     SELECT id, rank, true FROM by_words
+    UNION ALL
+    SELECT id, rank, true FROM by_identifiers
   ) AS found
   GROUP BY id
-  ORDER BY rank LIMIT LEAST(${BEST}, $3::int)
+),
+best AS (
+  -- The first of each search is kept whatever its score: a passage that only one search finds
+  -- would otherwise lose to any passage that two find.
+  SELECT id, rank FROM fused
+  ORDER BY first_in_a_list DESC, rank LIMIT LEAST(${BEST}, $3::int)
 ),
 wanted AS (
   -- The best come first, then neighbours in the order of the passage they belong to.
@@ -94,7 +133,7 @@ JOIN chunks c ON c.id = chosen.id
 JOIN documents d ON d.id = c.document_id
 ORDER BY d.created_at, d.id, c.ordinal`;
 
-/** The user's passages for a question, in reading order. At most opts.limit of them (12). */
+/** The user's passages for a question, in reading order. At most opts.limit of them (12, at least 1). */
 export async function search(
   db: Db,
   embedder: Embedder,
@@ -105,8 +144,9 @@ export async function search(
   // Before the transaction: embedding is slow and the database may have a single connection.
   const vector = await embedder.embedQuery(query);
   // Row-level security limits every table here to this user's rows.
+  const limit = Math.max(1, opts.limit ?? LIMIT);
   const found = await db.asUser(userId, (q) =>
-    q.query<Source>(SEARCH, [JSON.stringify(vector), anyWord(query), opts.limit ?? LIMIT]),
+    q.query<Source>(SEARCH, [JSON.stringify(vector), anyWord(query), limit, JSON.stringify(identifiers(query))]),
   );
   return found.rows;
 }

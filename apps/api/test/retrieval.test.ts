@@ -103,6 +103,63 @@ describe('search', () => {
     },
   );
 
+  /** Thirty passages that share the question's words and sit nearer the query than the one wanted. */
+  const crowded = (target: string) => [
+    ...passages(30, (i) => i * 0.01, 'invoice due, payment due, due date of invoice'),
+    { text: target, angle: 3 },
+  ];
+
+  test.each([
+    'When is INV-20931 due?',
+    'When is INV 20931 due?',
+    'When is invoice 20931 due?',
+    'When is inv20931 due?',
+    'Is invoice #20931 due',
+  ])('returns the passage with the identifier from a crowded library: %s', async (query) => {
+    await add(alice, 'a.txt', crowded('Ref INV-20931: settle by 4 March.'));
+    expect(texts(await search(db, fixed, alice, query))).toContain('Ref INV-20931: settle by 4 March.');
+  });
+
+  test.each(['INV 20931', 'INV20931', 'INV–20931'])('matches a document that writes it as %s', async (spelling) => {
+    const target = `Ref ${spelling}: settle by 4 March.`;
+    await add(alice, 'a.txt', crowded(target));
+    expect(texts(await search(db, fixed, alice, 'When is INV-20931 due?'))).toContain(target);
+  });
+
+  test('wants every identifier of the question in the same passage', async () => {
+    await add(alice, 'a.txt', [
+      ...passages(30, (i) => i * 0.01, 'invoice 20931 due, invoice due'),
+      { text: 'Ref 20931 under contract C-77.', angle: 3 },
+    ]);
+    const found = await search(db, fixed, alice, 'Is invoice 20931 of contract C-77 due?');
+    expect(texts(found)).toContain('Ref 20931 under contract C-77.');
+  });
+
+  test('finds a section number, not other numbers with the same digits', async () => {
+    await add(alice, 'a.txt', [
+      ...passages(30, (i) => i * 0.01, 'section 14.2 and 42 and 4 | 2 of the section'),
+      { text: '4-2 Termination.', angle: 3 },
+    ]);
+    const found = await search(db, fixed, alice, 'What does section §4.2 say?');
+    expect(texts(found)).toContain('4-2 Termination.');
+  });
+
+  test('always keeps the best keyword match and the best vector match', async () => {
+    await add(alice, 'a.txt', [
+      { text: 'Nearest by meaning.', angle: 0 },
+      ...passages(19, (i) => 0.01 + i * 0.01, 'warranty'),
+      { text: 'warranty period, warranty period, warranty period', angle: 3 },
+    ]);
+    const found = texts(await search(db, fixed, alice, 'warranty period'));
+    expect(found).toContain('Nearest by meaning.');
+    expect(found).toContain('warranty period, warranty period, warranty period');
+  });
+
+  test.each([0, -3])('returns at least one source for limit %i', async (limit) => {
+    await add(alice, 'a.txt', passages(3, (i) => i * 0.1));
+    expect(await search(db, fixed, alice, 'filler', { limit })).toHaveLength(1);
+  });
+
   test('ranks a passage found both ways above one found one way', async () => {
     await add(alice, 'a.txt', [...passages(12, (i) => i * 0.01), { text: 'warranty terms', angle: 0.115 }]);
     const found = await search(db, fixed, alice, 'warranty', { limit: 1 });
