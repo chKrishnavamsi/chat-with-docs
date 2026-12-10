@@ -21,6 +21,9 @@ export function textBudget() {
   };
 }
 
+/** Rows are written as cells joined by "|", so a pipe inside a cell must not look like one. */
+export const cellText = (cell: string): string => cell.replaceAll('|', '¦');
+
 /** Postgres rejects NUL and lone surrogates, and other control characters are noise. */
 export function clean(text: string): string {
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\p{Surrogate}]/gu, '');

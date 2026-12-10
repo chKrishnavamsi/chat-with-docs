@@ -1,6 +1,6 @@
 import { extractDocx } from './docx.js';
 import { extractPdf } from './pdf.js';
-import { clean, collapse, IngestError, sentences, textBudget, type Kind, type Unit } from './text.js';
+import { cellText, clean, collapse, IngestError, sentences, textBudget, type Kind, type Unit } from './text.js';
 
 export { IngestError, type Kind, type Unit };
 
@@ -56,7 +56,7 @@ function cells(line: string): string[] {
   const parts = line.trim().split(/(?<!\\)\|/);
   if (parts.length > 1 && !parts[0]!.trim()) parts.shift();
   if (parts.length > 1 && !parts.at(-1)!.trim()) parts.pop();
-  return parts.map((p) => collapse(p.replaceAll('\\|', '|')));
+  return parts.map((p) => cellText(collapse(p.replaceAll('\\|', '|'))));
 }
 
 function isDivider(line: string | undefined): boolean {

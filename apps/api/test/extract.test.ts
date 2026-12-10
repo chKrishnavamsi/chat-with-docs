@@ -283,7 +283,7 @@ describe('Markdown and plain text', () => {
       ['Pricing', 'All prices are monthly.'],
       ['Pricing', 'Plan | Price | Seats'],
       ['Pricing', 'Free | $0 | 1'],
-      ['Pricing', 'Team | Pro | $12 | 10'],
+      ['Pricing', 'Team ¦ Pro | $12 | 10'],
       ['Support', 'Support'],
       ['Support', '- Email only'],
       ['Support', '- Weekdays only'],

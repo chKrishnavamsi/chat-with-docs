@@ -45,3 +45,14 @@ the fix.
   An uploaded file with millions of characters and no spaces would have stalled the server.
 - Caught: the builder's self-review; a test with 8 million characters then timed out.
 - Fix: the search is limited to the current window.
+
+## 2026-12-10, Task 3: table heuristics invented associations when the layout was ambiguous
+
+- Wrong: the builder's PDF and DOCX extraction guessed. An unrelated table on the next page took the
+  previous header because it contained digits; tight rows under a merged cell and a note under a
+  table were fused into a row; a pipe inside a cell, or a DOCX row starting further in, moved cells
+  under the wrong heading.
+- Caught: code review, with a failing input for each. The builder's tests covered only the cases the
+  heuristics were written for.
+- Fix: associate only on positive evidence (a repeated header or typeface, a gap tighter than the
+  rows), write pipes in cells as a different character, and honour gridBefore. Each input is a test.

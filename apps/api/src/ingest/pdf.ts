@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { getDocument, Util, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api.js';
-import { collapse, IngestError, sentences, textBudget, type Unit } from './text.js';
+import { cellText, collapse, IngestError, sentences, textBudget, type Unit } from './text.js';
 
 const assets = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
 const MAX_MILLIS = 120_000;
@@ -18,7 +18,7 @@ type Line = { y: number; size: number; segs: Seg[] };
 type PageLayout = { number: number; height: number; upright: Line[]; turned: Line[][] };
 
 type Span = [number, number];
-type Row = { cells: string[]; font: string; merged: boolean };
+type Row = { cells: string[]; font: string; folded: number };
 type TableBlock = { rows: Row[]; cols: Span[]; lines: Line[] };
 type Block = { prose: Line[] } | { table: TableBlock };
 type Carry = { page: number; header: string; font: string; bodyFont: string; cols: Span[] };
@@ -280,32 +280,47 @@ function toRows(lines: Line[], cols: Span[], slack = 0): { rows: Row[]; used: nu
   const rowGap = gaps[Math.floor(gaps.length * 0.75)] ?? 0;
   const rows: Row[] = [];
   const ends: number[] = []; // For each row, how many lines it and those before it take up.
+  /** Single-cell folds that can be taken back, by line. */
+  const undo: ({ cell: number; before: string } | undefined)[] = [];
   lines.forEach((line, i) => {
     const cells = cellsOf(line, cols, slack);
     const previous = rows.at(-1);
     const gap = i ? line.y - lines[i - 1]!.y : 0;
     const filled = cells.flatMap((c, k) => (c ? [k] : []));
-    // Only a line that does not look like a row of its own is folded into the one above: it sits
-    // closer than rows do and leaves cells empty, or it plainly continues a sentence.
+    // A line is folded into the row above only if it sits closer than rows do and leaves cells
+    // empty. One that fills every column but the first is more likely a row under a merged cell.
     const wraps =
       previous !== undefined &&
-      filled.every((k) => previous.cells[k]!.length < MAX_JOINED) &&
-      filled.every((k) => previous.cells[k] && !(/\d/.test(previous.cells[k]!) && /^[\p{Sc}\d]/u.test(cells[k]!))) &&
-      ((gap < rowGap * 0.85 && filled.length < previous.cells.filter(Boolean).length) ||
-        (!cells[0] && gap <= line.size * 1.5 && filled.every((k) => /^\p{Ll}/u.test(cells[k]!))));
+      gap < rowGap * 0.85 &&
+      filled.length < previous.cells.filter(Boolean).length &&
+      !(cols.length > 2 && !cells[0] && filled.length === cols.length - 1) &&
+      filled.every((k) => previous.cells[k] && previous.cells[k]!.length < MAX_JOINED) &&
+      filled.every((k) => !(/\d/.test(previous.cells[k]!) && /^[\p{Sc}\d]/u.test(cells[k]!)));
     if (wraps) {
+      const only = filled[0]!;
+      // A word cut at a hyphen is clearly unfinished, so that fold stays.
+      if (filled.length === 1 && !/\p{L}-$/u.test(previous.cells[only]!)) {
+        undo[i] = { cell: only, before: previous.cells[only]! };
+      }
       for (const k of filled) previous.cells[k] = joinWrapped(previous.cells[k]!, cells[k]!);
-      previous.merged = true;
+      previous.folded++;
       ends[ends.length - 1] = i + 1;
     } else {
-      rows.push({ cells, font: fontsOf(line), merged: false });
+      rows.push({ cells, font: fontsOf(line), folded: 0 });
       ends.push(i + 1);
     }
   });
+  // A lone cell folded in at the very end may as well be a note under the table: when in doubt it is.
+  for (let i = lines.length - 1; undo[i]; i--) {
+    const last = rows.at(-1)!;
+    last.cells[undo[i]!.cell] = undo[i]!.before;
+    last.folded--;
+    ends[ends.length - 1] = i;
+  }
   // Single-celled lines trailing the table are the text that follows it.
   while (rows.length) {
     const last = rows.at(-1)!;
-    if (last.merged || last.cells.filter(Boolean).length > 1) break;
+    if (last.folded || last.cells.filter(Boolean).length > 1) break;
     rows.pop();
     ends.pop();
   }
@@ -361,7 +376,7 @@ function blocks(lines: Line[]): Block[] {
 function rowText(row: Row): string {
   let end = row.cells.length;
   while (end && !row.cells[end - 1]) end--;
-  return row.cells.slice(0, end).join(' | ');
+  return row.cells.slice(0, end).map(cellText).join(' | ');
 }
 
 /**
@@ -383,13 +398,15 @@ function continuation(table: TableBlock, carry: Carry): Row[] | null {
   if (!first) return null;
   const text = rowText(first);
   if (text === carry.header) return rows;
-  // A header set in its own typeface tells a new table from more rows of the old one.
-  if (carry.font !== carry.bodyFont) {
-    if (first.font === carry.font) return null;
-    if (first.font === carry.bodyFont) return rows;
-  }
-  return /\d/.test(text) ? rows : null;
+  // Otherwise only positive evidence will do: a header set apart by typeface, and a first row that is
+  // not set that way. Anything less is a new table, so that no row is put under the wrong headings.
+  return carry.font !== carry.bodyFont && first.font === carry.bodyFont ? rows : null;
 }
+
+const CONTINUED = /\bcontinued\b|\bcont(?:['\u2019]d|\.)/i;
+/** A short line saying the table runs on, which may sit between its two parts. */
+const isContinuedNote = (block: Block) =>
+  'prose' in block && block.prose.length <= 2 && block.prose.every((line) => CONTINUED.test(lineText(line)));
 
 function paragraphs(lines: Line[]): string[] {
   const out: string[] = [];
@@ -469,8 +486,8 @@ function assemble(pages: PageLayout[]): Unit[] {
 
     head.forEach((l) => emit(lineText(l)));
     const found = [...flows(body), ...page.turned].flatMap((flow) => blocks(flow));
-    // A short caption such as "(continued)" may come before the rest of a table.
-    const lead = found[0] && 'prose' in found[0] && found[0].prose.length <= 2 ? 1 : 0;
+    // Only a caption saying so may come before the rest of a table.
+    const lead = found[0] && isContinuedNote(found[0]) ? 1 : 0;
 
     found.forEach((block, index) => {
       if ('prose' in block) {
@@ -498,7 +515,7 @@ function assemble(pages: PageLayout[]): Unit[] {
       const rows = continued ?? table.rows;
       const header = from?.header ?? rowText(rows[0]!);
       rows.forEach((r) => emit(rowText(r), header));
-      if (index === found.length - 1) {
+      if (found.slice(index + 1).every(isContinuedNote)) {
         carry = {
           page: page.number,
           header,

@@ -69,7 +69,7 @@ describe('chunk', () => {
 
   test('does the same from a real PDF', async () => {
     const bytes = await pdf([
-      rows([['Plan', 'Price', 'Seats'], ['Free', '$0', '1']], 700),
+      [...rows([['Plan', 'Price', 'Seats']], 700, undefined, 18, true), ...rows([['Free', '$0', '1']], 718)],
       rows([['Team', '$12', '10'], ['Max', '$99', '500']], 60),
     ]);
     const out = chunk((await extract(bytes, 'pdf', { maxPages: 5 })).units);

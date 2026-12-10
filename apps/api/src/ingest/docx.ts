@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { SaxesParser } from 'saxes';
-import { collapse, IngestError, sentences, textBudget, type Unit } from './text.js';
+import { cellText, collapse, IngestError, sentences, textBudget, type Unit } from './text.js';
 
 /** Uncompressed XML we are willing to read, across all parts. A zip can claim far less than it holds. */
 const MAX_XML_BYTES = 50 * 1024 * 1024;
@@ -131,7 +131,11 @@ export async function extractDocx(bytes: Uint8Array): Promise<Unit[]> {
         else if (name === 'outlineLvl' && paragraph) paragraph.heading ||= Number(attrs.val) < 9;
         else if (name === 'tbl') tables.push({ header: null, row: [], cell: [], span: 1 });
         else if (name === 'tr' && table) table.row = [];
-        else if (name === 'tc' && table) {
+        else if (name === 'gridBefore' && table) {
+          // The row starts further in: blanks keep its cells under their headings.
+          const skip = Math.min(Math.max(Math.trunc(Number(attrs.val)) || 0, 0), MAX_SPAN);
+          table.row.push(...Array<string>(skip).fill(''));
+        } else if (name === 'tc' && table) {
           table.cell = [];
           table.span = 1;
         } else if (name === 'gridSpan' && table) {
@@ -153,9 +157,9 @@ export async function extractDocx(bytes: Uint8Array): Promise<Unit[]> {
           const width = table.row.length;
           while (table.row.length && !table.row.at(-1)) table.row.pop();
           if (!table.row.length) return;
-          const text = table.row.join(' | ');
           // A one-column table is page layout, not data.
-          if (table.header === null && width < 2) return sentences(text).forEach((s) => emit(s));
+          if (table.header === null && width < 2) return sentences(table.row[0]!).forEach((s) => emit(s));
+          const text = table.row.map(cellText).join(' | ');
           table.header ??= text;
           emit(text, { header: table.header });
         } else if (name === 'tbl') tables.pop();
