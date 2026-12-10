@@ -3,12 +3,24 @@ import { errorHandler, HttpError, sameOrigin, securityHeaders } from './auth/mid
 import { authRouter } from './auth/routes.js';
 import type { Config } from './config.js';
 import type { Db } from './db/db.js';
+import { documentsRouter } from './documents/routes.js';
+import type { Embedder } from './ingest/embedder.js';
+import type { IngestWorker } from './ingest/worker.js';
 
 export { HttpError, requireUser } from './auth/middleware.js';
 export { rateLimit } from './auth/limits.js';
 
-// Later tasks add their dependencies here (embedder, llm, worker) and their routers below.
-export function createApp({ db, config }: { db: Db; config: Config }): Express {
+export type AppDeps = {
+  db: Db;
+  config: Config;
+  /** Used by question answering to embed queries. */
+  embedder?: Embedder;
+  /** Without one there are no document routes. */
+  worker?: IngestWorker;
+};
+
+// Later tasks add their dependencies to AppDeps (llm) and their routers below.
+export function createApp({ db, config, worker }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -21,6 +33,7 @@ export function createApp({ db, config }: { db: Db; config: Config }): Express {
   app.use(express.json({ limit: '32kb' }));
 
   app.use('/api/auth', authRouter(db, config));
+  if (worker) app.use('/api/documents', documentsRouter(db, config, worker));
 
   // Our own 404, because Express's replaces the security headers. Static files go above this.
   app.use(() => {

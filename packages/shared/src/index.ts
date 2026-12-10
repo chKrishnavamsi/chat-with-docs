@@ -16,4 +16,21 @@ export const loginSchema = z.object({ email, password });
 export const deleteAccountSchema = z.object({ password });
 
 export type UserDto = { id: string; email: string };
-export type ApiError = { error: { code: string; message: string } };
+export type ApiError = { error: { code: string; message: string; documentId?: string } };
+
+export type DocumentDto = {
+  id: string;
+  name: string;
+  kind: 'pdf' | 'docx' | 'txt' | 'md';
+  version: number;
+  status: 'processing' | 'ready' | 'failed';
+  /** Why processing failed, in words meant for the user. */
+  error: string | null;
+  pages: number | null;
+  /** PDF pages with no text to read, usually scans. */
+  unreadablePages: number[];
+  size: number;
+  updatedAt: string;
+};
+/** One passage of a document's extracted text. */
+export type ChunkDto = { page: number | null; section: string | null; charStart: number; charEnd: number; text: string };

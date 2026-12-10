@@ -2,6 +2,8 @@ import path from 'node:path';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { createDb } from './db/db.js';
+import { localEmbedder } from './ingest/embedder.js';
+import { createWorker } from './ingest/worker.js';
 
 const db = await createDb({
   dataDir: path.join(config.dataDir, 'db'),
@@ -9,7 +11,12 @@ const db = await createDb({
   appDatabaseUrl: config.appDatabaseUrl,
 });
 
-const server = createApp({ db, config }).listen(config.port, (error) => {
+const embedder = localEmbedder(path.join(config.dataDir, 'models'));
+const worker = createWorker({ db, config, embedder });
+// Documents a previous run left half processed.
+await worker.resume();
+
+const server = createApp({ db, config, embedder, worker }).listen(config.port, (error) => {
   if (error) {
     console.error(`Could not listen on port ${config.port}: ${error.message}`);
     process.exit(1);

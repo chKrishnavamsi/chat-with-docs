@@ -17,6 +17,8 @@ export class HttpError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Extra fields for the client, such as which document is in the way. */
+    readonly details?: Record<string, string>,
   ) {
     super(message);
   }
@@ -96,9 +98,9 @@ export const sameOrigin: RequestHandler = (req, _res, next) => {
 
 export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
   if (res.headersSent) return next(error);
-  const send = (status: number, code: string, message: string) =>
-    res.status(status).json({ error: { code, message } });
-  if (error instanceof HttpError) return send(error.status, error.code, error.message);
+  const send = (status: number, code: string, message: string, details?: Record<string, string>) =>
+    res.status(status).json({ error: { ...details, code, message } });
+  if (error instanceof HttpError) return send(error.status, error.code, error.message, error.details);
   // body-parser and friends: the request was at fault. Their messages can quote it, so ours.
   const status: unknown = error?.status;
   if (typeof status === 'number' && status >= 400 && status < 500) {
