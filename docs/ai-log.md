@@ -109,3 +109,18 @@ the fix.
   ties were broken by random ids.
 - Caught: the builder's new test failed only on some runs, and repeating it showed the pattern.
 - Fix: a best passage keeps its own rank (`min(rank) FILTER (WHERE neighbour = 0)`).
+
+## 2026-12-10, Task 7: uploads over 10 MB failed in development
+
+- Wrong: the builder set up the Next dev proxy for `/api` without knowing that it cuts request
+  bodies off at 10 MB, below the 25 MB upload limit. Small test files worked.
+- Caught: the builder's end-to-end check sent a 15 MB file through the dev server and got a 500.
+- Fix: the dev proxy's body limit is raised, so the API's own limit applies.
+
+## 2026-12-10, Task 7: the link between sign-in and sign-up fetched a missing file
+
+- Wrong: the builder used `next/link` in the static export. A Next export built on Windows writes
+  some prefetch files at other paths than the ones the browser asks for, so each page load made a
+  request that returned 404.
+- Caught: reading the browser's network log while trying the built app.
+- Fix: a plain link with a full page load.

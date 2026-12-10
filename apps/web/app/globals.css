@@ -1,0 +1,134 @@
+@import 'tailwindcss';
+
+/* Colours follow the system; every component uses these names. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --sunken: #ededea;
+  --line: #dcdcd6;
+  --ink: #1c1d20;
+  --muted: #5d6067;
+  --accent: #2f5bd3;
+  --on-accent: #ffffff;
+  --accent-soft: #e8edfb;
+  --ok: #1d7346;
+  --warn: #855100;
+  --warn-soft: #fcf1da;
+  --warn-line: #e3bd72;
+  --danger: #b3261e;
+  --mark: #ffe58a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131416;
+    --surface: #1c1d21;
+    --sunken: #26282d;
+    --line: #34363d;
+    --ink: #e9e9e6;
+    --muted: #a3a6ae;
+    --accent: #93adff;
+    --on-accent: #101833;
+    --accent-soft: #232b44;
+    --ok: #74d19c;
+    --warn: #ecbb66;
+    --warn-soft: #322918;
+    --warn-line: #6e5626;
+    --danger: #ff9188;
+    --mark: #6b560f;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+  --color-danger: var(--danger);
+  --color-mark: var(--mark);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+  dialog {
+    @apply bg-surface text-ink m-auto;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply border-line bg-surface hover:bg-sunken inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-accent text-on-accent hover:bg-accent border-transparent hover:brightness-110;
+  }
+  .btn-quiet {
+    @apply text-muted hover:text-ink border-transparent bg-transparent px-2;
+  }
+  .btn-danger {
+    @apply text-danger hover:text-danger;
+  }
+  .field {
+    @apply border-line bg-surface w-full rounded-lg border px-3 py-2 text-base sm:text-sm;
+  }
+  .chip {
+    @apply bg-accent-soft text-accent hover:bg-accent hover:text-on-accent mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1 align-text-top text-xs font-semibold tabular-nums;
+  }
+  .error-box {
+    @apply border-danger text-danger rounded-lg border px-3 py-2 text-sm;
+  }
+
+  .answer {
+    @apply space-y-3 text-[0.95rem] leading-relaxed break-words;
+  }
+  .answer p,
+  .answer li {
+    @apply whitespace-pre-line;
+  }
+  .answer ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .answer ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .table-scroll {
+    @apply border-line overflow-x-auto rounded-lg border;
+  }
+  .table-scroll table {
+    @apply w-full border-collapse text-sm tabular-nums;
+  }
+  .table-scroll th,
+  .table-scroll td {
+    @apply border-line border-b px-3 py-2 text-left align-top break-normal;
+  }
+  .table-scroll th {
+    @apply bg-sunken font-semibold;
+  }
+  .table-scroll tr:last-child td {
+    @apply border-b-0;
+  }
+}

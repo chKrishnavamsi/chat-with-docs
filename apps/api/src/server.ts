@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { createDb } from './db/db.js';
@@ -19,7 +20,9 @@ await worker.resume();
 
 if (!config.anthropicApiKey) console.warn('ANTHROPIC_API_KEY is not set: documents work, but questions will not be answered.');
 const llm = anthropicLlm(config);
-const server = createApp({ db, config, embedder, worker, llm }).listen(config.port, (error) => {
+// The same two levels up from src/ and from dist/.
+const webDir = fileURLToPath(new URL('../../web/out', import.meta.url));
+const server = createApp({ db, config, embedder, worker, llm, webDir }).listen(config.port, (error) => {
   if (error) {
     console.error(`Could not listen on port ${config.port}: ${error.message}`);
     process.exit(1);

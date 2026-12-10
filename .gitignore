@@ -8,3 +8,4 @@ out/
 dist/
 *.log
 .superpowers/
+apps/web/next-env.d.ts
