@@ -1,11 +1,13 @@
 import express, { type Express } from 'express';
 import { errorHandler, HttpError, sameOrigin, securityHeaders } from './auth/middleware.js';
 import { authRouter } from './auth/routes.js';
+import { chatRouter } from './chat/routes.js';
 import type { Config } from './config.js';
 import type { Db } from './db/db.js';
 import { documentsRouter } from './documents/routes.js';
 import type { Embedder } from './ingest/embedder.js';
 import type { IngestWorker } from './ingest/worker.js';
+import type { Llm } from './llm/types.js';
 
 export { HttpError, requireUser } from './auth/middleware.js';
 export { rateLimit } from './auth/limits.js';
@@ -17,10 +19,12 @@ export type AppDeps = {
   embedder?: Embedder;
   /** Without one there are no document routes. */
   worker?: IngestWorker;
+  /** With an embedder, enables the conversation routes. */
+  llm?: Llm;
 };
 
-// Later tasks add their dependencies to AppDeps (llm) and their routers below.
-export function createApp({ db, config, worker }: AppDeps): Express {
+// Each router is mounted only when its dependencies are given, so tests can build what they need.
+export function createApp({ db, config, embedder, worker, llm }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -34,6 +38,7 @@ export function createApp({ db, config, worker }: AppDeps): Express {
 
   app.use('/api/auth', authRouter(db, config));
   if (worker) app.use('/api/documents', documentsRouter(db, config, worker));
+  if (llm && embedder) app.use('/api/conversations', chatRouter({ db, config, embedder, llm }));
 
   // Our own 404, because Express's replaces the security headers. Static files go above this.
   app.use(() => {

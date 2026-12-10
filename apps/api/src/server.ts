@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { createDb } from './db/db.js';
 import { localEmbedder } from './ingest/embedder.js';
 import { createWorker } from './ingest/worker.js';
+import { anthropicLlm } from './llm/anthropic.js';
 
 const db = await createDb({
   dataDir: path.join(config.dataDir, 'db'),
@@ -16,7 +17,9 @@ const worker = createWorker({ db, config, embedder });
 // Documents a previous run left half processed.
 await worker.resume();
 
-const server = createApp({ db, config, embedder, worker }).listen(config.port, (error) => {
+if (!config.anthropicApiKey) console.warn('ANTHROPIC_API_KEY is not set: documents work, but questions will not be answered.');
+const llm = anthropicLlm(config);
+const server = createApp({ db, config, embedder, worker, llm }).listen(config.port, (error) => {
   if (error) {
     console.error(`Could not listen on port ${config.port}: ${error.message}`);
     process.exit(1);

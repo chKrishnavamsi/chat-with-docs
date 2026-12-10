@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   PRIMARY KEY (user_id, day)
 );
 
+-- Questions asked by everyone on a day. No user key, so deleting an account does not lower it.
+CREATE TABLE IF NOT EXISTS usage_global (
+  day date PRIMARY KEY,
+  questions int NOT NULL DEFAULT 0
+);
+
 -- User data. Children reference (parent id, user_id) because foreign key checks ignore
 -- row-level security: a row can only hang off a parent with the same owner.
 CREATE TABLE IF NOT EXISTS documents (
@@ -87,12 +93,17 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (conversation_id, user_id) REFERENCES conversations (id, user_id) ON DELETE CASCADE
 );
+-- Files that were not searched for an answer, because they were still processing or had failed.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS notice text;
+-- The order messages were written in. Timestamps can tie (PGlite's clock is coarse).
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS seq bigint GENERATED ALWAYS AS IDENTITY;
+CREATE INDEX IF NOT EXISTS messages_conversation_seq_idx ON messages (conversation_id, seq);
 CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS messages_user_idx ON messages (user_id);
 
 -- Privileges: user data only.
 GRANT USAGE ON SCHEMA public TO __APP_ROLE__;
-REVOKE ALL ON users, sessions, usage_daily FROM __APP_ROLE__;
+REVOKE ALL ON users, sessions, usage_daily, usage_global FROM __APP_ROLE__;
 GRANT SELECT, INSERT, UPDATE, DELETE ON documents, chunks, conversations, messages TO __APP_ROLE__;
 
 -- Row-level security. app_rows limits the app role to its own rows; owner_rows lets the
@@ -150,3 +161,8 @@ ALTER TABLE usage_daily ENABLE ROW LEVEL SECURITY;
 ALTER TABLE usage_daily FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS owner_rows ON usage_daily;
 CREATE POLICY owner_rows ON usage_daily TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE usage_global ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage_global FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS owner_rows ON usage_global;
+CREATE POLICY owner_rows ON usage_global TO CURRENT_USER USING (true) WITH CHECK (true);

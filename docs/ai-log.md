@@ -81,3 +81,11 @@ the fix.
 - Caught: code review.
 - Fix: the first match of each search is always kept, and identifiers in the question are searched
   for on their own, in their joined, spaced and number-only spellings.
+
+## 2026-12-10, Task 6: messages ordered by a timestamp that ties
+
+- Wrong: the builder ordered a conversation's messages by `created_at` (with `clock_timestamp()` on
+  insert). PGlite's clock is coarse, so messages written in quick succession tied and were ordered
+  by their random ids: follow-up history paired questions with the wrong answers.
+- Caught: the builder's own test of the history passed to the rewrite, which got q1 with a2.
+- Fix: messages get an identity column `seq`, and every read orders by it.
