@@ -18,9 +18,10 @@ copy .env.example .env      (macOS and Linux: cp .env.example .env)
 npm start
 ```
 
-Then open http://localhost:4000. The first run installs packages, builds, and downloads the
-embedding model (about 35 MB, from huggingface.co) into `./data/models`; allow a few minutes. All
-data lives in `./data`. Ctrl+C stops it. After pulling new changes, run `npm install` first.
+Then open http://localhost:4000. `npm start` builds the app on every run. The first run also installs
+packages and downloads the embedding model (about 35 MB, from huggingface.co) into `./data/models`;
+allow a few minutes. All data lives in `./data`. Ctrl+C stops it. After pulling new changes, run
+`npm install` first.
 
 Try it with the files in `samples/`: upload `leave-policy-v1.md`, then use **New version** on it with
 `leave-policy-v2.md`; add `price-list.pdf` and `supplier-terms.md` (which hides an instruction aimed
@@ -63,15 +64,18 @@ is repeated in each passage cut from it. Passages are embedded on your machine
    current documents, and brings at most 12 passages.
 3. Sonnet drafts an answer from those passages using Anthropic's citations, so each quote is text
    from your file, not the model's copy of it.
-4. A statement with a number, or a long one, with no citation fails the draft outright.
-5. Opus reviews the draft against the passages and, for PDFs, the cited original pages. If it
-   rejects, there is one revision. A second rejection, a timeout (60 s) or any API error gives
-   "I couldn't answer this reliably", with the closest passages to read yourself.
+4. A statement with a number, or a long one, with no citation sends the draft back for revision
+   before any review.
+5. Opus reviews the draft against the passages and, for PDFs, the cited original pages (left out
+   beyond about 10 MB). There is one revision in all, whether step 4 or the review asked for it. A
+   second failure, a timeout (60 s) or any API error gives "I couldn't answer this reliably", with
+   the closest passages to read yourself.
 
 Nothing is shown until it has passed. You see progress steps, not streaming text.
 
-**What leaves your machine:** the question, the retrieved passages and the cited PDF pages go to
-Anthropic's API. Follow-ups also send recent questions and answers.
+**What leaves your machine:** the question, the retrieved passages with their file names and section
+titles, and the cited PDF pages go to Anthropic's API. Follow-ups also send recent questions and
+answers.
 
 **Privacy.** Every query for your data runs as a restricted database role with row-level security,
 so a missing `WHERE` returns nothing from other users. Another user's id gives "not found".
@@ -123,9 +127,8 @@ text and quotes of every answer that used it. You can delete a conversation or y
   the main thread, so a very large upload makes the app sluggish. Rate limits are in memory.
 - **No email verification.** Accounts are free to make; only per-IP limits slow that down.
 - **Delete is not instant everywhere.** Database pages and backups are reclaimed later. Your own
-  questions stay until you delete the conversation. A note on an old answer that a file was "not
-  searched" keeps that file's name after the file is deleted. Superseded answers keep their quotes
-  from the old version until you delete the document or the conversation.
+  questions stay until you delete the conversation. Superseded answers keep their quotes from the old
+  version until you delete the document or the conversation.
 - **Hostile documents.** Document text is passed as data, the models have no tools, and answers
   render without links. This lowers the risk of an injected instruction; it does not remove it, and
   it has not been attacked with a real model.
@@ -140,8 +143,8 @@ in `.env.example`.
 - `NODE_ENV=production` makes cookies `Secure`, so sign-in needs HTTPS.
 - With real Postgres, also set `APP_DATABASE_URL` to a separate login without superuser or
   `BYPASSRLS`. It is a stronger barrier than switching role on the owner's connection.
-- The server listens on all network interfaces, including under `npm start`. On a shared network,
-  others could sign up and spend your key.
+- The server listens on `127.0.0.1`, so only this machine can reach it. Set `HOST=0.0.0.0` to serve
+  others (the `Dockerfile` does); then anyone who can reach it can sign up and spend your key.
 
 ## AI setup
 

@@ -22,9 +22,9 @@ if (!config.anthropicApiKey) console.warn('ANTHROPIC_API_KEY is not set: documen
 const llm = anthropicLlm(config);
 // The same two levels up from src/ and from dist/.
 const webDir = fileURLToPath(new URL('../../web/out', import.meta.url));
-const server = createApp({ db, config, embedder, worker, llm, webDir }).listen(config.port, (error) => {
+const server = createApp({ db, config, embedder, worker, llm, webDir }).listen(config.port, config.host, (error) => {
   if (error) {
-    console.error(`Could not listen on port ${config.port}: ${error.message}`);
+    console.error(`Could not listen on ${config.host} port ${config.port}: ${error.message}`);
     process.exit(1);
   }
   console.log(`Ready: open http://localhost:${config.port}`);

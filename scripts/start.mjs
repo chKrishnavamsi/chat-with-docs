@@ -45,7 +45,7 @@ async function start() {
   if (existsSync(envFile)) process.loadEnvFile(envFile);
 
   // Before anything else: a second copy must not open the database the first one is using.
-  await portIsFree(Number(process.env.PORT || 4000));
+  await portIsFree(Number(process.env.PORT || 4000), process.env.HOST || '127.0.0.1');
 
   if (!process.argv.includes('--serve')) {
     // npm writes this file last, so a broken-off install is repeated.
@@ -71,7 +71,7 @@ function npm(command, env, failure) {
   if (result.status !== 0) stop(`${failure} The messages above say why.`);
 }
 
-function portIsFree(port) {
+function portIsFree(port, host) {
   // An impossible number is left for the server to report.
   if (!Number.isInteger(port) || port <= 0 || port > 65535) return;
   return new Promise((resolve) => {
@@ -83,6 +83,6 @@ function portIsFree(port) {
           : `Cannot listen on port ${port}: ${error.message}`,
       ),
     );
-    probe.listen(port, () => probe.close(() => resolve()));
+    probe.listen(port, host, () => probe.close(() => resolve()));
   });
 }

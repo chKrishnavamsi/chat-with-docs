@@ -220,10 +220,31 @@ function plainError(error: unknown): unknown {
   if (error instanceof Anthropic.InternalServerError) {
     return new LlmError('unavailable', 'The answering service is unavailable right now. Please try again later.');
   }
+  if (error instanceof Anthropic.NotFoundError) {
+    return new LlmError('failed', 'The model was not found. Check DRAFT_MODEL, APPROVER_MODEL and REWRITE_MODEL.');
+  }
   if (error instanceof Anthropic.APIError) {
+    if (isBilling(error)) {
+      return new LlmError('failed', 'The Anthropic account has no credit left or a billing problem. Check its billing settings.');
+    }
     return new LlmError('failed', 'The answering service returned an error.');
   }
   return error;
+}
+
+/** The API also reports an empty balance as an ordinary 400, told apart only by its message. */
+function isBilling(error: InstanceType<typeof Anthropic.APIError>): boolean {
+  if (error.status === 402 || error.type === 'billing_error') return true;
+  return error.status === 400 && /credit balance/i.test(error.message);
+}
+
+/** What is needed to diagnose a failed call. Never the body or the message: they can quote documents. */
+function logFailure(error: unknown): void {
+  if (!(error instanceof Anthropic.APIError) || error instanceof Anthropic.APIUserAbortError) return;
+  console.error(
+    `anthropic request failed: ${error.constructor.name} status=${error.status ?? '-'} ` +
+      `type=${error.type ?? '-'} request_id=${error.requestID ?? '-'}`,
+  );
 }
 
 export function anthropicLlm(config: LlmConfig, injected?: AnthropicClient): Llm {
@@ -236,14 +257,19 @@ export function anthropicLlm(config: LlmConfig, injected?: AnthropicClient): Llm
         'No Anthropic API key is set, so questions cannot be answered. Set ANTHROPIC_API_KEY and restart the server.',
       );
     }
-    // The key is passed explicitly so that no other credential on the machine is picked up.
-    return injected ?? (created ??= new Anthropic({ apiKey: config.anthropicApiKey, timeout: config.answerTimeoutMs }));
+    // The key is passed explicitly, and authToken switched off, so that no other credential on the
+    // machine is picked up, whatever the SDK version does by default.
+    return (
+      injected ??
+      (created ??= new Anthropic({ apiKey: config.anthropicApiKey, authToken: null, timeout: config.answerTimeoutMs }))
+    );
   };
   const call = async <T>(fn: (c: AnthropicClient) => Promise<T>): Promise<T> => {
     const c = client();
     try {
       return await fn(c);
     } catch (error) {
+      logFailure(error);
       throw plainError(error);
     }
   };

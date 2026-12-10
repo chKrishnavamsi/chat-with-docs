@@ -18,8 +18,11 @@ export type Outcome = {
   passages: Citation[];
   /** Every source given to a model or shown, so that deleting its document redacts this answer. */
   sources: Source[];
-  notice: string | null;
+  notice: Notice | null;
 };
+
+/** A note naming files that were not searched. The ids let it be dropped if one is deleted. */
+export type Notice = { text: string; documentIds: string[] };
 
 export const NOT_FOUND_TEXT = "I couldn't find this in your documents.";
 const UNRELIABLE_TEXT = "I couldn't answer this reliably.";
@@ -44,7 +47,7 @@ const toCitation = (n: number, source: Source, quote: string): Citation => ({
 });
 
 /** The draft's text with [n] after each cited segment, and the numbered citations. */
-function answered(draft: Extract<Draft, { kind: 'answer' }>, sources: Source[], notice: string | null): Outcome {
+function answered(draft: Extract<Draft, { kind: 'answer' }>, sources: Source[], notice: Notice | null): Outcome {
   const numbers = new Map<string, number>();
   const citations: Citation[] = [];
   const content = draft.segments
@@ -79,7 +82,7 @@ export function closestPassages(sources: Source[], draft: Draft | null): Citatio
   return order.slice(0, MAX_PASSAGES).map((i, k) => toCitation(k + 1, sources[i]!, sources[i]!.blocks.join('\n')));
 }
 
-export function unreliable(reason: string, shown: Citation[], sources: Source[], notice: string | null): Outcome {
+export function unreliable(reason: string, shown: Citation[], sources: Source[], notice: Notice | null): Outcome {
   const tail = shown.length ? ' These are the closest passages in your documents, to read directly.' : '';
   return { status: 'unreliable', content: `${UNRELIABLE_TEXT} ${reason}${tail}`, citations: [], passages: shown, sources, notice };
 }
@@ -95,10 +98,10 @@ function precheck(draft: Extract<Draft, { kind: 'answer' }>): string | null {
 }
 
 /** Files the answer could not search, named for the user. */
-async function notSearched(db: Db, userId: string): Promise<string | null> {
+async function notSearched(db: Db, userId: string): Promise<Notice | null> {
   const found = await db.asUser(userId, (q) =>
-    q.query<{ name: string; status: string }>(
-      `SELECT name, status FROM documents WHERE status <> 'ready' ORDER BY created_at, id`,
+    q.query<{ id: string; name: string; status: string }>(
+      `SELECT id, name, status FROM documents WHERE status <> 'ready' ORDER BY created_at, id`,
     ),
   );
   if (!found.rows.length) return null;
@@ -106,7 +109,7 @@ async function notSearched(db: Db, userId: string): Promise<string | null> {
   const parts = [];
   if (list('processing').length) parts.push(`still processing: ${list('processing').join(', ')}`);
   if (list('failed').length) parts.push(`could not be read: ${list('failed').join(', ')}`);
-  return `Not searched (${parts.join('; ')}).`;
+  return { text: `Not searched (${parts.join('; ')}).`, documentIds: found.rows.map((r) => r.id) };
 }
 
 export async function runPipeline(
@@ -130,7 +133,7 @@ export async function runPipeline(
     if (!signal.aborted) opts.onStage?.(s);
   };
 
-  let notice: string | null = null;
+  let notice: Notice | null = null;
   let sources: Source[] = [];
   let lastDraft: Draft | null = null;
   try {

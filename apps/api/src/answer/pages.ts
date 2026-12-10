@@ -5,6 +5,8 @@ import type { Draft, PagePdf } from '../llm/types.js';
 import type { Source } from '../retrieval/search.js';
 
 export const MAX_PAGES = 5;
+/** Beyond this the originals make the review request too large or too slow. */
+const MAX_BYTES = 10 * 1024 * 1024;
 
 /** A new PDF holding only the given 1-based pages that exist, in ascending order. */
 export async function cutPages(bytes: Uint8Array, pages: number[]): Promise<Uint8Array> {
@@ -18,7 +20,8 @@ export async function cutPages(bytes: Uint8Array, pages: number[]): Promise<Uint
 
 /**
  * The cited pages of PDF sources, at most five, in the order the draft cites them. A file that
- * cannot be read or cut is left out: the approver still has the extracted text.
+ * cannot be read or cut, or whose pages would take the total past 10 MB, is left out: the approver
+ * still has the extracted text.
  */
 export async function citedPages(db: Db, userId: string, draft: Draft, sources: Source[]): Promise<PagePdf[]> {
   if (draft.kind !== 'answer') return [];
@@ -45,10 +48,17 @@ export async function citedPages(db: Db, userId: string, draft: Draft, sources: 
     ),
   );
   const out: PagePdf[] = [];
-  for (const { id, file } of files.rows) {
-    const { source, pages } = byDocument.get(id)!;
+  let bytes = 0;
+  // In the order the draft cites them, so that the first cited are the ones kept.
+  const found = new Map(files.rows.map((row) => [row.id, row.file]));
+  for (const [id, { source, pages }] of byDocument) {
+    const file = found.get(id);
+    if (!file) continue;
     try {
-      out.push({ name: source.name, pages: [...pages].sort((a, b) => a - b), data: await cutPages(file, pages) });
+      const data = await cutPages(file, pages);
+      if (bytes + data.length > MAX_BYTES) continue;
+      bytes += data.length;
+      out.push({ name: source.name, pages: [...pages].sort((a, b) => a - b), data });
     } catch {
       // Unreadable here although it was extracted: skip the pages, keep the answer.
     }

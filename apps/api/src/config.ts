@@ -22,6 +22,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   };
   return {
     port: positive('PORT', 4000),
+    // This machine only unless asked: anyone who can reach the server can sign up and spend the key.
+    host: env.HOST || '127.0.0.1',
     dataDir: path.resolve(repoRoot, env.DATA_DIR || 'data'),
     databaseUrl: env.DATABASE_URL || undefined,
     appDatabaseUrl: env.APP_DATABASE_URL || undefined,

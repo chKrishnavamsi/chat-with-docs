@@ -7,7 +7,7 @@ export default (phase: string): NextConfig => ({
   transpilePackages: ['@cwyd/shared'],
   ...(phase === PHASE_DEVELOPMENT_SERVER
     ? {
-        rewrites: async () => [{ source: '/api/:path*', destination: 'http://localhost:4000/api/:path*' }],
+        rewrites: async () => [{ source: '/api/:path*', destination: 'http://127.0.0.1:4000/api/:path*' }],
         // Compression would hold back the progress events of an answer, and the proxy's own timeout
         // is shorter than an answer may take.
         compress: false,

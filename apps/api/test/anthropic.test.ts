@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { anthropicLlm, type AnthropicClient } from '../src/llm/anthropic.js';
 import { NOT_IN_DOCUMENTS } from '../src/llm/prompts.js';
@@ -300,6 +300,74 @@ describe('errors', () => {
     expect(error).toBeInstanceOf(LlmError);
     expect(error.code).toBe(code);
     expect(error.message).toMatch(message);
+  });
+
+  const apiError = (status: number, type: string, message: string) =>
+    Anthropic.APIError.generate(
+      status,
+      { type: 'error', error: { type, message }, request_id: 'req_abc' },
+      undefined,
+      new Headers({ 'request-id': 'req_abc' }),
+    );
+  const failWith = async (sdkError: Error) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { client } = fakeClient({ beta: [sdkError] });
+    const error = await anthropicLlm(config, client).draft('SECRET-QUESTION', sources, null, signal()).catch((e) => e);
+    const logged = log.mock.calls.map((args) => args.join(' ')).join('\n');
+    log.mockRestore();
+    return { error, logged };
+  };
+
+  test('a failed call logs status, type and request id, and nothing from the body', async () => {
+    const { logged } = await failWith(apiError(400, 'invalid_request_error', 'bad SECRET-DOCUMENT-TEXT'));
+    expect(logged).toContain('400');
+    expect(logged).toContain('invalid_request_error');
+    expect(logged).toContain('req_abc');
+    expect(logged).not.toMatch(/SECRET|test-key-not-real|Refunds/);
+  });
+
+  test('a connection failure is logged too', async () => {
+    const { logged } = await failWith(new Anthropic.APIConnectionError({ message: 'down' }));
+    expect(logged).toContain('APIConnectionError');
+  });
+
+  test('an unknown model says which settings to check', async () => {
+    const { error } = await failWith(apiError(404, 'not_found_error', 'model: nope'));
+    expect(error.message).toMatch(/model was not found/i);
+    expect(error.message).toMatch(/DRAFT_MODEL.*APPROVER_MODEL.*REWRITE_MODEL/);
+  });
+
+  test.each([
+    [400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.'],
+    [400, 'billing_error', 'x'],
+    [402, 'billing_error', 'x'],
+  ])('a billing failure (%i %s) says so', async (status, type, message) => {
+    const { error } = await failWith(apiError(status, type, message));
+    expect(error.message).toMatch(/credit|billing/i);
+  });
+
+  test('any other 400 keeps the general message', async () => {
+    const { error } = await failWith(apiError(400, 'invalid_request_error', 'messages: too long'));
+    expect(error.message).toBe('The answering service returned an error.');
+  });
+
+  test('an auth token in the environment is not sent', async () => {
+    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'other-credential-not-real');
+    let headers = new Headers();
+    vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+      headers = new Headers(init.headers);
+      return new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } });
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(anthropicLlm(config).draft('q', sources, null, signal())).rejects.toMatchObject({ code: 'invalid_key' });
+      // The SDK sends the key as a bearer token, so this is the only credential on the request.
+      expect(headers.get('authorization')).toBe('Bearer test-key-not-real');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   test('an approver API error is an error, not a rejection', async () => {

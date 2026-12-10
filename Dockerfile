@@ -20,7 +20,8 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production DATA_DIR=/data
+# HOST: a published port cannot reach a server that listens on the container's loopback only.
+ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0
 COPY --from=build /app /app
 RUN mkdir /data && chown node:node /data
 USER node

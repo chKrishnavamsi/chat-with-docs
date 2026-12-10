@@ -9,6 +9,7 @@ describe('config', () => {
   test('defaults work with an empty environment', () => {
     expect(loadConfig({})).toEqual({
       port: 4000,
+      host: '127.0.0.1',
       dataDir: path.join(root, 'data'),
       databaseUrl: undefined,
       appDatabaseUrl: undefined,
@@ -49,6 +50,11 @@ describe('config', () => {
 
   test('a relative DATA_DIR is resolved from the repository root, not the working directory', () => {
     expect(loadConfig({ DATA_DIR: './elsewhere' }).dataDir).toBe(path.join(root, 'elsewhere'));
+  });
+
+  test('HOST opens the server beyond this machine only when set', () => {
+    expect(loadConfig({ HOST: '' }).host).toBe('127.0.0.1');
+    expect(loadConfig({ HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
   });
 
   test.each([

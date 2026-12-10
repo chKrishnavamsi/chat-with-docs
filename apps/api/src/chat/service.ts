@@ -174,22 +174,25 @@ export async function prepareQuestion(
 /**
  * Saves an answer. In the same transaction every document it used must still exist at the same
  * version, locked so that a delete waits for this to commit and then redacts it. Otherwise nothing
- * taken from them is saved.
+ * taken from them is saved. A notice is saved only while every file it names still exists.
  */
 export function saveAnswer(db: Db, userId: string, conversationId: string, outcome: Outcome): Promise<MessageDto> {
   const used = new Map(outcome.sources.map((s) => [s.documentId, s.version]));
   return db.asUser(userId, async (q) => {
+    const named = outcome.notice?.documentIds ?? [];
+    const wanted = [...new Set([...used.keys(), ...named])];
+    const found = wanted.length
+      ? await q.query<{ id: string; version: number }>(
+          `SELECT id, version FROM documents
+           WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) FOR SHARE`,
+          [JSON.stringify(wanted)],
+        )
+      : { rows: [] };
+    const current = new Map(found.rows.map((r) => [r.id, r.version]));
+    const notice = named.every((id) => current.has(id)) ? outcome.notice : null;
     let saved = outcome;
-    if (used.size) {
-      const found = await q.query<{ id: string; version: number }>(
-        `SELECT id, version FROM documents
-         WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) FOR SHARE`,
-        [JSON.stringify([...used.keys()])],
-      );
-      const current = new Map(found.rows.map((r) => [r.id, r.version]));
-      if ([...used].some(([id, version]) => current.get(id) !== version)) {
-        saved = unreliable('A document it used was changed or deleted while it was being prepared. Please ask again.', [], [], outcome.notice);
-      }
+    if ([...used].some(([id, version]) => current.get(id) !== version)) {
+      saved = unreliable('A document it used was changed or deleted while it was being prepared. Please ask again.', [], [], notice);
     }
     const sources = [...new Map(saved.sources.map((s) => [s.documentId, { documentId: s.documentId, version: s.version }])).values()];
     const inserted = await q.query<{ id: string }>(
@@ -203,7 +206,7 @@ export function saveAnswer(db: Db, userId: string, conversationId: string, outco
         JSON.stringify(saved.citations),
         JSON.stringify(saved.passages),
         JSON.stringify(sources),
-        saved.notice,
+        notice?.text ?? null,
       ],
     );
     const row = await q.query<MessageRow>(`SELECT ${MESSAGE_COLUMNS} FROM messages m WHERE m.id = $1`, [inserted.rows[0]!.id]);

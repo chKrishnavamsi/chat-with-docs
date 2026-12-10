@@ -133,3 +133,21 @@ the fix.
 - Caught: code review.
 - Fix: once the document has left the list the viewer shows only that it was deleted with its quotes,
   and opening a source reloads the list. A test renders the viewer without the document.
+
+## 2026-12-11, final review: delete kept the deleted file's name in old notes
+
+- Wrong: the builder's delete redacted answers, citations and passages but not the "Not searched
+  (...)" note saved with an answer, which names files. An answer still being prepared could also be
+  saved naming a file deleted meanwhile. The README then described the first as a known limit,
+  although the product promises that delete means gone.
+- Caught: the final whole-branch review.
+- Fix: delete clears every note containing the file's name, in the same transaction, and saving an
+  answer drops its note if any file it names is gone. The README sentence is removed.
+
+## 2026-12-11, final review: reported a credential leak that the SDK already prevents
+
+- Wrong: the review said an `ANTHROPIC_AUTH_TOKEN` in the environment would be picked up beside our
+  key. With the installed SDK (1.19.0), a key passed in code stops other credentials being read.
+- Caught: the test written for the fix; a probe of the request headers showed the same single
+  credential with and without it.
+- Fix: none needed. `authToken: null` was added anyway, and the test guards the behaviour.

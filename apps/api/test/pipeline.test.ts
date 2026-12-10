@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { Stage } from '@cwyd/shared';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { cutPages } from '../src/answer/pages.js';
+import { citedPages, cutPages } from '../src/answer/pages.js';
 import { closestPassages } from '../src/answer/pipeline.js';
 import { ask, createConversation, listMessages } from '../src/chat/service.js';
 import { loadConfig, type Config } from '../src/config.js';
@@ -342,6 +343,41 @@ describe('documents that change while answering', () => {
     expect((await listMessages(db, alice, conversation))[1]!.notice).toBe(message.notice);
   });
 
+  test('a file named in the notice and deleted mid-answer is not named in the saved answer', async () => {
+    await refundPolicy();
+    const pending = await addDocument(alice, 'pricing-v2.pdf', [], { status: 'processing' });
+    const { llm } = fakeLlm({
+      drafts: [answer(['Within 30 days.', 0])],
+      verdicts: [
+        async () => {
+          await deleteDocument(db, alice, pending);
+          return approved;
+        },
+      ],
+    });
+    const message = await run(llm, 'refund').result;
+    expect(message.status).toBe('answered');
+    expect(message.notice).toBeNull();
+    expect((await listMessages(db, alice, conversation))[1]!.notice).toBeNull();
+  });
+
+  test('a used file deleted mid-answer does not take a notice about it into the failure', async () => {
+    const id = await refundPolicy();
+    await addDocument(alice, 'scan.pdf', [], { status: 'failed' });
+    const { llm } = fakeLlm({
+      drafts: [answer(['Within 30 days.', 0])],
+      verdicts: [
+        async () => {
+          await deleteDocument(db, alice, id);
+          return approved;
+        },
+      ],
+    });
+    const message = await run(llm, 'refund').result;
+    expect(message.status).toBe('unreliable');
+    expect(message.notice).toContain('scan.pdf');
+  });
+
   test('no notice when every file is ready', async () => {
     await refundPolicy();
     const { llm } = fakeLlm({ drafts: [answer(['Within 30 days.', 0])], verdicts: [approved] });
@@ -409,6 +445,43 @@ describe('cutPages', () => {
     const cut = await cutPages(file, [3, 1, 9]);
     expect((await PDFDocument.load(cut)).getPageCount()).toBe(2);
   });
+});
+
+describe('cited pages', () => {
+  /** A one-page PDF of about the given size: random bytes in an extra content stream. */
+  async function heavy(bytes: number): Promise<Uint8Array> {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([600, 800]);
+    // A PDF comment, so the page stays valid.
+    const filler = '%' + randomBytes(bytes / 2).toString('hex');
+    page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.stream(filler)));
+    return doc.save();
+  }
+
+  test('a file that would take the pages past 10 MB is skipped, not an error', async () => {
+    const src = (documentId: string, name: string): Source => ({
+      chunkId: name,
+      documentId,
+      version: 1,
+      name,
+      kind: 'pdf',
+      page: 1,
+      section: null,
+      charStart: 0,
+      charEnd: 1,
+      blocks: [name],
+      rank: 1,
+    });
+    const add = async (name: string, size: number) =>
+      src(await addDocument(alice, name, [], { kind: 'pdf', file: await heavy(size) }), name);
+    const sources = [await add('a.pdf', 6_000_000), await add('b.pdf', 6_000_000), await add('c.pdf', 1_000)];
+    const draft: Draft = {
+      kind: 'answer',
+      segments: [{ text: 'x', citations: sources.map((_, i) => ({ sourceIndex: i, startBlock: 0, endBlock: 1, quote: 'x' })) }],
+    };
+    const out = await citedPages(db, alice, draft, sources);
+    expect(out.map((p) => p.name).sort()).toEqual(['a.pdf', 'c.pdf']);
+  }, 60_000);
 });
 
 describe('the approver', () => {

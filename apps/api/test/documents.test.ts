@@ -555,4 +555,30 @@ describe('deletion', () => {
     expect((await as(alice).get(`/api/documents/${gone.id}/file`)).status).toBe(404);
     expect((await as(alice).delete(`/api/documents/${gone.id}`)).status).toBe(404);
   });
+
+  test('delete clears the notes on old answers that name the file', async () => {
+    const gone = await uploaded("pay 100%_review.txt", 'Salary is 100.');
+    await worker.idle();
+    await db.asUser(alice.id, async (q) => {
+      const c = await q.query<{ id: string }>('insert into conversations (user_id) values ($1) returning id', [alice.id]);
+      for (const [content, notice] of [
+        ['a', 'Not searched (still processing: pay 100%_review.txt).'],
+        ['b', 'Not searched (could not be read: other.txt).'],
+      ]) {
+        await q.query(
+          `insert into messages (conversation_id, user_id, role, status, content, notice)
+           values ($1, $2, 'assistant', 'not_found', $3, $4)`,
+          [c.rows[0]!.id, alice.id, content, notice],
+        );
+      }
+    });
+
+    expect((await as(alice).delete(`/api/documents/${gone.id}`)).status).toBe(204);
+
+    const r = await db.asSystem((q) => q.query('select content, notice from messages order by content'));
+    expect(r.rows).toEqual([
+      { content: 'a', notice: null },
+      { content: 'b', notice: 'Not searched (could not be read: other.txt).' },
+    ]);
+  });
 });

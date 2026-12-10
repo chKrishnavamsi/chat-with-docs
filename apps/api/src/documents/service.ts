@@ -112,8 +112,10 @@ export async function deleteDocument(db: Db, userId: string, documentId: string)
   await db.asUser(userId, async (q) => {
     // Locked first: an answer being saved against this document either lands before the
     // redaction below or finds the document gone.
-    const found = await q.query('SELECT 1 FROM documents WHERE id = $1 FOR UPDATE', [documentId]);
+    const found = await q.query<{ name: string }>('SELECT name FROM documents WHERE id = $1 FOR UPDATE', [documentId]);
     if (!found.rows.length) throw notFound();
+    // "Not searched" notes name files, so any that names this one goes too.
+    await q.query('UPDATE messages SET notice = NULL WHERE strpos(notice, $1) > 0', [found.rows[0]!.name]);
     await q.query(
       `UPDATE messages SET status = 'redacted', content = '', citations = '[]', passages = '[]'
        WHERE role = 'assistant' AND sources @> $1::jsonb`,
