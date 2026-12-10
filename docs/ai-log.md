@@ -72,3 +72,12 @@ the fix.
   identifier test still passed when all question words were required instead of any one.
 - Caught: the builder's self-review, by breaking the query on purpose and rerunning the tests.
 - Fix: the neighbour test raises the cap, and the identifier question has words the passage lacks.
+
+## 2026-12-10, Task 5: an exact identifier was dropped in a realistic library
+
+- Wrong: a passage found only by keyword scored below any passage found by both searches, so with
+  eight or more overlapping passages the one holding the asked-for identifier was never returned. The
+  builder's test used a library whose other passages shared no words with the question.
+- Caught: code review.
+- Fix: the first match of each search is always kept, and identifiers in the question are searched
+  for on their own, in their joined, spaced and number-only spellings.
