@@ -34,7 +34,7 @@ Anti-goals: a plausible answer with no source; a demo that only works on prepare
   `REWRITE_MODEL=claude-haiku-5-5`. Gemini: `GEMINI_DRAFT_MODEL=gemini-3.8-flash`,
   `GEMINI_APPROVER_MODEL=gemini-4-hydrogen`, `GEMINI_REWRITE_MODEL=gemini-3.5-flash-lite`.
 - Limits (env-overridable): 25 MB, 500 pages, 50 documents per user, 50 questions per user per day,
-  500 per day globally, 60 s per answer.
+  500 per day globally, 60 s per answer (120 s on Gemini).
 - Embeddings: `Xenova/bge-small-en-v1.5`, 384 dims, normalised, cached in `./data/models`. Queries
   are prefixed `Represent this sentence for searching relevant passages: `.
 - Logs never contain document text, questions, answers, passwords or tokens.

@@ -76,9 +76,10 @@ What differs from the Anthropic path:
 ## What has and has not been verified
 
 - **Gemini, free tier (2026-12-11):** `npm run eval` passed 7 of 9 sample questions. Neither failure
-  was a wrong answer: one question passed the 60 s limit and the last hit the free rate limit, and
+  was a wrong answer: one question passed the 60 s limit then in force and the last hit the free rate limit, and
   both said so and listed passages. Answered questions took 16 to 52 seconds, so some will time out;
-  `ANSWER_TIMEOUT_MS` raises the limit. This is one run on nine questions over small made-up files.
+  The limit on Gemini has since been raised to
+  120 s (`ANSWER_TIMEOUT_MS` overrides it); the sample questions have not been rerun with it. This is one run on nine questions over small made-up files.
 - **Claude has not been run against the real API**: no Anthropic key was available. That path is
   tested with a fake client, so its quality, latency and cost are unmeasured.
 - Run for real, with the real local embedding model: install, build, start and upload of the samples,
@@ -107,7 +108,7 @@ is repeated in each passage cut from it. Passages are embedded on your machine
    before any review.
 5. Opus reviews the draft against the passages and, for PDFs, the cited original pages (left out
    beyond about 10 MB). There is one revision in all, whether step 4 or the review asked for it. A
-   second failure, a timeout (60 s) or any API error gives "I couldn't answer this reliably", with
+   second failure, a timeout (60 s, 120 s on Gemini) or any API error gives "I couldn't answer this reliably", with
    the closest passages to read yourself.
 
 Nothing is shown until it has passed. You see progress steps, not streaming text.
@@ -174,7 +175,8 @@ text and quotes of every answer that used it. You can delete a conversation or y
 - **Hostile documents.** Document text is passed as data, the models have no tools, and answers
   render without links. This lowers the risk of an injected instruction; it does not remove it, and
   it has not been attacked with a real model.
-- **The 60 s limit** is tight on Gemini's free tier (see above) and unmeasured on Claude.
+- **The time limit** (60 s on Claude, 120 s on Gemini) is unmeasured on Claude, and Gemini's free
+  tier can make people wait close to a minute.
 
 ## Deploying
 

@@ -77,3 +77,9 @@ describe('config', () => {
     expect(() => loadConfig({ MAX_QUESTIONS_GLOBAL_DAY: value })).toThrow(/MAX_QUESTIONS_GLOBAL_DAY/);
   });
 });
+
+test('Gemini gets longer to answer, and a set limit wins on either provider', () => {
+  expect(loadConfig({ GEMINI_API_KEY: 'not-real' }).answerTimeoutMs).toBe(120_000);
+  expect(loadConfig({ ANTHROPIC_API_KEY: 'not-real' }).answerTimeoutMs).toBe(60_000);
+  expect(loadConfig({ GEMINI_API_KEY: 'not-real', ANSWER_TIMEOUT_MS: '45000' }).answerTimeoutMs).toBe(45_000);
+});
