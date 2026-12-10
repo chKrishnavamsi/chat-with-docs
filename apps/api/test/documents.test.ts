@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDb, type Db } from '../src/db/db.js';
-import { fileName } from '../src/documents/service.js';
+import { fileName, newVersion } from '../src/documents/service.js';
 import type { Embedder } from '../src/ingest/embedder.js';
 import { createWorker, type WorkerDeps } from '../src/ingest/worker.js';
 import { fakeEmbedder } from './fakes.js';
@@ -554,6 +554,35 @@ describe('deletion', () => {
     expect((await listed()).map((d) => d.id)).toEqual([kept.id]);
     expect((await as(alice).get(`/api/documents/${gone.id}/file`)).status).toBe(404);
     expect((await as(alice).delete(`/api/documents/${gone.id}`)).status).toBe(404);
+  });
+
+  test('a new version under another name clears the notes that named the old one', async () => {
+    const doc = await uploaded('old-name.txt', 'Salary is 100.');
+    await worker.idle();
+    await db.asUser(alice.id, async (q) => {
+      const c = await q.query<{ id: string }>('insert into conversations (user_id) values ($1) returning id', [alice.id]);
+      for (const [content, notice] of [
+        ['a', 'Not searched (still processing: old-name.txt).'],
+        ['b', 'Not searched (could not be read: other.txt).'],
+      ]) {
+        await q.query(
+          `insert into messages (conversation_id, user_id, role, status, content, notice)
+           values ($1, $2, 'assistant', 'not_found', $3, $4)`,
+          [c.rows[0]!.id, alice.id, content, notice],
+        );
+      }
+    });
+    const notices = async () =>
+      (await db.asSystem((q) => q.query('select notice from messages order by content'))).rows.map((r) => r.notice);
+
+    await newVersion(db, alice.id, doc.id, { name: 'old-name.txt', bytes: Buffer.from('Salary is 110.') });
+    expect(await notices()).toEqual([
+      'Not searched (still processing: old-name.txt).',
+      'Not searched (could not be read: other.txt).',
+    ]);
+
+    await newVersion(db, alice.id, doc.id, { name: 'new-name.txt', bytes: Buffer.from('Salary is 120.') });
+    expect(await notices()).toEqual([null, 'Not searched (could not be read: other.txt).']);
   });
 
   test('delete clears the notes on old answers that name the file', async () => {

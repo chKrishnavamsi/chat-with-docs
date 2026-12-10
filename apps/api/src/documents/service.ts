@@ -53,15 +53,22 @@ export async function listDocuments(db: Db, userId: string): Promise<DocumentDto
   return found.rows.map(toDto);
 }
 
+/** "Not searched" notes name files, so a name that is gone is taken out of them. */
+const clearNotices = (q: Queryable, name: string) =>
+  q.query('UPDATE messages SET notice = NULL WHERE strpos(notice, $1) > 0', [name]);
+
 /** Replaces the file and, in the same transaction, drops everything taken from the old one. */
 async function replace(q: Queryable, documentId: string, upload: Upload): Promise<DocumentDto> {
+  const old = await q.query<{ name: string }>('SELECT name FROM documents WHERE id = $1 FOR UPDATE', [documentId]);
+  if (!old.rows[0]) throw notFound();
+  // Delete only knows the current name, so notes naming the old one are cleared now.
+  if (old.rows[0].name !== upload.name) await clearNotices(q, old.rows[0].name);
   const updated = await q.query<Row>(
     `UPDATE documents SET version = version + 1, name = $2, kind = $3, file = $4, size = $5,
        status = 'processing', attempts = 0, error = NULL, pages = NULL, unreadable_pages = '{}', updated_at = now()
      WHERE id = $1 RETURNING ${COLUMNS}`,
     [documentId, upload.name, guessKind(upload), upload.bytes, upload.bytes.length],
   );
-  if (!updated.rows[0]) throw notFound();
   await q.query('DELETE FROM chunks WHERE document_id = $1', [documentId]);
   return toDto(updated.rows[0]);
 }
@@ -114,8 +121,7 @@ export async function deleteDocument(db: Db, userId: string, documentId: string)
     // redaction below or finds the document gone.
     const found = await q.query<{ name: string }>('SELECT name FROM documents WHERE id = $1 FOR UPDATE', [documentId]);
     if (!found.rows.length) throw notFound();
-    // "Not searched" notes name files, so any that names this one goes too.
-    await q.query('UPDATE messages SET notice = NULL WHERE strpos(notice, $1) > 0', [found.rows[0]!.name]);
+    await clearNotices(q, found.rows[0]!.name);
     await q.query(
       `UPDATE messages SET status = 'redacted', content = '', citations = '[]', passages = '[]'
        WHERE role = 'assistant' AND sources @> $1::jsonb`,
