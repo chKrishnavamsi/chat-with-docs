@@ -18,7 +18,7 @@ const worker = createWorker({ db, config, embedder });
 // Documents a previous run left half processed.
 await worker.resume();
 
-if (!config.anthropicApiKey) console.warn('ANTHROPIC_API_KEY is not set: documents work, but questions will not be answered.');
+if (!config.anthropicApiKey) console.warn('ANTHROPIC_API_KEY is not set: documents work, but questions will not be answered. Add it to .env and restart.');
 const llm = anthropicLlm(config);
 // The same two levels up from src/ and from dist/.
 const webDir = fileURLToPath(new URL('../../web/out', import.meta.url));
@@ -27,7 +27,7 @@ const server = createApp({ db, config, embedder, worker, llm, webDir }).listen(c
     console.error(`Could not listen on port ${config.port}: ${error.message}`);
     process.exit(1);
   }
-  console.log(`API listening on http://localhost:${config.port}`);
+  console.log(`Ready: open http://localhost:${config.port}`);
 });
 
 // Close the embedded database properly rather than being killed in the middle of a write.

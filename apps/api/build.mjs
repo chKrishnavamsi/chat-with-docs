@@ -8,7 +8,8 @@ const { dependencies } = JSON.parse(await readFile('package.json', 'utf8'));
 
 await rm('dist', { recursive: true, force: true });
 await build({
-  entryPoints: ['src/server.ts', 'src/ingest/extract-thread.ts'],
+  // The embedder on its own too: npm start uses it to fetch the model before serving.
+  entryPoints: ['src/server.ts', 'src/ingest/extract-thread.ts', 'src/ingest/embedder.ts'],
   outdir: 'dist',
   // Flat: the server finds the thread and the schema next to itself.
   entryNames: '[name]',
