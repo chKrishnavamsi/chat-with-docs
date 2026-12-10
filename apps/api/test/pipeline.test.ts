@@ -2,11 +2,13 @@ import type { Stage } from '@cwyd/shared';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { cutPages } from '../src/answer/pages.js';
+import { closestPassages } from '../src/answer/pipeline.js';
 import { ask, createConversation, listMessages } from '../src/chat/service.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { createDb, type Db } from '../src/db/db.js';
 import { deleteDocument, newVersion } from '../src/documents/service.js';
 import { LlmError, type Draft } from '../src/llm/types.js';
+import type { Source } from '../src/retrieval/search.js';
 import { fakeEmbedder, fakeLlm, untilAborted } from './fakes.js';
 import { pdf } from './fixtures.js';
 
@@ -406,5 +408,55 @@ describe('cutPages', () => {
     const file = await pdf([[{ x: 50, y: 50, text: 'p1' }], [{ x: 50, y: 50, text: 'p2' }], [{ x: 50, y: 50, text: 'p3' }]]);
     const cut = await cutPages(file, [3, 1, 9]);
     expect((await PDFDocument.load(cut)).getPageCount()).toBe(2);
+  });
+});
+
+describe('the approver', () => {
+  test('sees the question as asked and as rewritten', async () => {
+    await refundPolicy();
+    await db.asUser(alice, async (q) => {
+      await q.query(`INSERT INTO messages (conversation_id, user_id, role, content) VALUES ($1, $2, 'user', 'refunds?')`, [conversation, alice]);
+      await q.query(
+        `INSERT INTO messages (conversation_id, user_id, role, status, content) VALUES ($1, $2, 'assistant', 'answered', '30 days')`,
+        [conversation, alice],
+      );
+    });
+    const { llm, calls } = fakeLlm({ rewrite: 'What is the refund window?', drafts: [answer(['Within 30 days.', 0])], verdicts: [approved] });
+    await run(llm, 'and how long?').result;
+    expect(calls.approve[0]).toMatchObject({ question: 'What is the refund window?', originalQuestion: 'and how long?' });
+  });
+});
+
+describe('closestPassages', () => {
+  const src = (name: string, rank: number): Source => ({
+    chunkId: name,
+    documentId: name,
+    version: 1,
+    name,
+    kind: 'txt',
+    page: null,
+    section: null,
+    charStart: 0,
+    charEnd: 1,
+    blocks: [name],
+    rank,
+  });
+  // Reading order, as search returns them.
+  const sources = [src('a', 4), src('b', 2), src('c', 5), src('d', 1), src('e', 3)];
+
+  test('without a draft: best ranked first', () => {
+    expect(closestPassages(sources, null).map((p) => [p.n, p.name])).toEqual([
+      [1, 'd'],
+      [2, 'b'],
+      [3, 'e'],
+    ]);
+  });
+
+  test('cited passages first, then the rest by rank', () => {
+    const draft: Draft = {
+      kind: 'answer',
+      segments: [{ text: 'x', citations: [{ sourceIndex: 2, startBlock: 0, endBlock: 1, quote: 'c' }] }],
+    };
+    expect(closestPassages(sources, draft).map((p) => p.name)).toEqual(['c', 'd', 'b']);
   });
 });

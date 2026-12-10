@@ -67,6 +67,20 @@ async function add(userId: string, name: string, chunks: Passage[], status = 're
 const texts = (found: Source[]) => found.map((s) => s.blocks.join('\n'));
 
 describe('search', () => {
+  test('results come in reading order, each with its rank, best first', async () => {
+    await add(alice, 'a.txt', [
+      { text: 'alpha zero', angle: 0.5 },
+      { text: 'alpha one', angle: 0.1 },
+      { text: 'alpha two', angle: 0.3 },
+    ]);
+    const found = await search(db, fixed, alice, 'nothing in common');
+    expect(found.map((s) => [s.blocks[0], s.rank])).toEqual([
+      ['alpha zero', 3],
+      ['alpha one', 1],
+      ['alpha two', 2],
+    ]);
+  });
+
   test('returns what is needed to cite a passage', async () => {
     const id = await add(alice, 'Vertrag_Müller_契約.txt', [{ text: 'The notice period is 30 days.', angle: 0 }]);
     const found = await search(db, fixed, alice, 'notice period');
@@ -82,6 +96,7 @@ describe('search', () => {
         charStart: 0,
         charEnd: 29,
         blocks: ['The notice period is 30 days.'],
+        rank: 1,
       },
     ]);
   });

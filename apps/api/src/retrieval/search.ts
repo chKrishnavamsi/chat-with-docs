@@ -15,6 +15,8 @@ export type Source = {
   charStart: number;
   charEnd: number;
   blocks: string[];
+  /** 1 for the best passage: results come in reading order, so this keeps how well each matched. */
+  rank: number;
 };
 
 /** Taken from each of the searches. */
@@ -121,13 +123,17 @@ wanted AS (
   WHERE b.rank <= ${WITH_NEIGHBOURS}
 ),
 chosen AS (
-  SELECT id FROM wanted
+  -- A passage among the best keeps its own rank, even when it is also another's neighbour.
+  SELECT id, min(neighbour) AS neighbour, coalesce(min(rank) FILTER (WHERE neighbour = 0), min(rank)) AS best
+  FROM wanted
   GROUP BY id
-  ORDER BY min(neighbour), min(rank), id
+  ORDER BY 2, 3, id
   LIMIT $3::int
 )
 SELECT c.id AS "chunkId", c.document_id AS "documentId", d.version, d.name, d.kind, c.page, c.section,
-  c.char_start AS "charStart", c.char_end AS "charEnd", c.blocks
+  c.char_start AS "charStart", c.char_end AS "charEnd", c.blocks,
+  -- 1 for the best: the rows come back in reading order.
+  (row_number() OVER (ORDER BY chosen.neighbour, chosen.best, chosen.id))::int AS rank
 FROM chosen
 JOIN chunks c ON c.id = chosen.id
 JOIN documents d ON d.id = c.document_id

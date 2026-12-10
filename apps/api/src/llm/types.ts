@@ -24,7 +24,11 @@ export interface Llm {
   /** Turns a follow-up into a question that can be searched on its own. */
   rewrite(history: HistoryPair[], question: string, signal: AbortSignal): Promise<string>;
   draft(question: string, sources: Source[], feedback: string | null, signal: AbortSignal): Promise<Draft>;
-  approve(input: { question: string; draft: Draft; sources: Source[]; pagePdfs: PagePdf[] }, signal: AbortSignal): Promise<Verdict>;
+  /** question is the standalone one the draft answers; originalQuestion is what the user typed. */
+  approve(
+    input: { question: string; originalQuestion: string; draft: Draft; sources: Source[]; pagePdfs: PagePdf[] },
+    signal: AbortSignal,
+  ): Promise<Verdict>;
 }
 
 export type LlmErrorCode = 'missing_key' | 'invalid_key' | 'rate_limited' | 'unavailable' | 'failed';

@@ -71,10 +71,11 @@ function answered(draft: Extract<Draft, { kind: 'answer' }>, sources: Source[], 
   return { status: 'answered', content, citations, passages: [], sources, notice };
 }
 
-/** The closest passages, to read directly: those the last draft cited first, then the rest. */
-function passages(sources: Source[], draft: Draft | null): Citation[] {
+/** The closest passages, to read directly: those the last draft cited first, then the rest by rank. */
+export function closestPassages(sources: Source[], draft: Draft | null): Citation[] {
   const cited = draft?.kind === 'answer' ? draft.segments.flatMap((s) => s.citations.map((c) => c.sourceIndex)) : [];
-  const order = [...new Set([...cited, ...sources.keys()])];
+  const byRank = [...sources.keys()].sort((a, b) => sources[a]!.rank - sources[b]!.rank);
+  const order = [...new Set([...cited, ...byRank])];
   return order.slice(0, MAX_PASSAGES).map((i, k) => toCitation(k + 1, sources[i]!, sources[i]!.blocks.join('\n')));
 }
 
@@ -163,11 +164,11 @@ export async function runPipeline(
       }
       stage('checking');
       const pagePdfs = await guard(citedPages(db, input.userId, draft, sources));
-      const verdict: Verdict = await guard(llm.approve({ question, draft, sources, pagePdfs }, signal));
+      const verdict: Verdict = await guard(llm.approve({ question, originalQuestion: input.question, draft, sources, pagePdfs }, signal));
       if (verdict.approved) return answered(draft, sources, notice);
       feedback = verdict.reasons.trim() || 'The reviewer rejected the answer without saying why.';
     }
-    return unreliable('The answer could not be checked well enough to show it.', passages(sources, lastDraft), sources, notice);
+    return unreliable('The answer could not be checked well enough to show it.', closestPassages(sources, lastDraft), sources, notice);
   } catch (error) {
     let reason: string;
     if (signal.reason === TIMED_OUT) {
@@ -182,7 +183,7 @@ export async function runPipeline(
     // Names and codes only: an error message can quote a request.
     const e = error as { name?: string; code?: unknown };
     if (!signal.aborted) console.error(`answer failed: ${e?.name ?? typeof error} ${typeof e?.code === 'string' ? e.code : ''}`);
-    return unreliable(reason, passages(sources, lastDraft), sources, notice);
+    return unreliable(reason, closestPassages(sources, lastDraft), sources, notice);
   } finally {
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', cancel);
