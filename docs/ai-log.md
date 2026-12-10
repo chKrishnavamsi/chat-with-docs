@@ -151,3 +151,11 @@ the fix.
 - Caught: the test written for the fix; a probe of the request headers showed the same single
   credential with and without it.
 - Fix: none needed. `authToken: null` was added anyway, and the test guards the behaviour.
+
+## 2026-12-11, Gemini provider: invisible line separators written into the source
+
+- Wrong: the builder meant to write the escapes for the Unicode line and paragraph separators in a
+  regular expression, but the file got the characters themselves, which end a line inside a regex.
+  The module did not parse.
+- Caught: the first test run and the typecheck.
+- Fix: the two characters replaced by their escapes.

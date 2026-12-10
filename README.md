@@ -5,8 +5,9 @@ the passages it came from. If the app cannot answer reliably, it says so instead
 
 ## Run it
 
-**You need an Anthropic API key.** Without one you can sign up and upload, but no question will be
-answered.
+**You need an API key**, either Anthropic (paid) or [Google Gemini](#running-on-gemini-at-no-cost)
+(free tier, with a serious privacy cost). Without one you can sign up and upload, but no question will
+be answered.
 
 You also need Node 22.13 or newer. No database or Docker.
 
@@ -14,7 +15,7 @@ You also need Node 22.13 or newer. No database or Docker.
 git clone <this repository>
 cd <its folder>
 copy .env.example .env      (macOS and Linux: cp .env.example .env)
-                            open .env and set ANTHROPIC_API_KEY=...
+                            open .env and set ANTHROPIC_API_KEY=... (or GEMINI_API_KEY=...)
 npm start
 ```
 
@@ -33,12 +34,49 @@ Other commands, from the repository root:
 | --- | --- |
 | `npm test` | Unit and integration tests. No key, no network. |
 | `npm run typecheck` | TypeScript, strict |
-| `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs the key and costs a little. Run `npm start` or `npm install` once first. |
+| `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs a key (Anthropic costs a little; Gemini's free limits may fail some questions). Run `npm start` or `npm install` once first. |
 | `npm run dev` | API and web app with reload |
+
+## Running on Gemini at no cost
+
+> **Privacy warning.** On Gemini's free tier, Google uses what you send (your questions, the passages
+> retrieved from your documents, the cited PDF pages and the answers) to improve its products, and
+> **human reviewers may read it**. Google's [terms](https://aistudio.google.com/docs/terms) say not to
+> send sensitive, confidential or personal information to unpaid services. Use this mode only with
+> documents you would be content for strangers to read. The same terms allow apps offered to users in
+> the EEA, Switzerland or the UK to use paid services only.
+
+1. Create a key at https://aistudio.google.com/apikey.
+2. In `.env`, set `GEMINI_API_KEY=...` and leave `ANTHROPIC_API_KEY` empty. (With both set,
+   Anthropic is used unless `LLM_PROVIDER=gemini`.)
+3. `npm start`. It prints the warning above, and the app shows it to signed-in users.
+
+| Step | Default model | Setting |
+| --- | --- | --- |
+| Rewrite a follow-up | `gemini-3.5-flash-lite` | `GEMINI_REWRITE_MODEL` |
+| Draft | `gemini-3.8-flash` | `GEMINI_DRAFT_MODEL` |
+| Approve | `gemini-4-hydrogen` | `GEMINI_APPROVER_MODEL` |
+
+What differs from the Anthropic path:
+
+- **Citations are chosen by the model.** Gemini has no citation feature here, so the drafter names
+  source and block numbers. Numbers that do not exist are dropped and the quote is always cut from
+  your file's text, never from the model's output. But nothing at the API level ties a sentence to the
+  passage named for it; only the approver checks that.
+- **The approver is a Gemini model**, not Claude Opus 5.5.
+- **Sources are sent as text** between random tags, escaped, in place of document blocks.
+- **Free rate limits are low.** A question takes two model calls (three for a follow-up), and up to
+  five if the draft is revised. Your limits are shown in AI Studio. When they run out, questions get
+  "the free Gemini limit has been reached, try again later".
+- Requests are sent with `store: false`, so no interaction is saved for later retrieval. That does
+  not change the free tier's data-use terms.
+
+**None of this has been run against the real Gemini API**: no key was available. It is tested with a
+fake client and with the real SDK over a stubbed network.
 
 ## What has and has not been verified
 
-- **Nothing that involves Claude has been run against the real API.** No key was available while
+- **Nothing that involves Claude or Gemini has been run against the real API.** No key was available while
   building. The answering code is tested with a fake model and a fake client. So there are no
   accuracy, latency or cost figures here, and `npm run eval` has never run to completion with real
   answers. Please treat answer quality as untested until you run it.
@@ -73,9 +111,12 @@ is repeated in each passage cut from it. Passages are embedded on your machine
 
 Nothing is shown until it has passed. You see progress steps, not streaming text.
 
+With Gemini the same steps run on the models [above](#running-on-gemini-at-no-cost).
+
 **What leaves your machine:** the question, the retrieved passages with their file names and section
-titles, and the cited PDF pages go to Anthropic's API. Follow-ups also send recent questions and
-answers.
+titles, and the cited PDF pages go to the model provider's API: Anthropic, or Google if Gemini is
+used (see the [privacy warning](#running-on-gemini-at-no-cost)). Follow-ups also send recent
+questions and answers.
 
 **Privacy.** Every query for your data runs as a restricted database role with row-level security,
 so a missing `WHERE` returns nothing from other users. Another user's id gives "not found".
@@ -110,7 +151,7 @@ text and quotes of every answer that used it. You can delete a conversation or y
 
 ## Biggest risks
 
-- **The approver and drafter share blind spots.** Both are Claude models. A misreading they have in
+- **The approver and drafter share blind spots.** Both come from one vendor (Claude, or Gemini). A misreading they have in
   common will be approved. A citation proves where text came from, not that it was understood.
 - **The approver sees only what was retrieved.** An exception on a page that search did not bring back
   can be missed. Questions about a whole document ("summarise", "list every...") are weak for the

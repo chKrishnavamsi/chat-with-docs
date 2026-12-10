@@ -11,6 +11,15 @@ function trustProxy(raw: string | undefined): boolean | number | string {
   return /^\d+$/.test(raw) ? Number(raw) : raw;
 }
 
+/** The named provider, or else whichever key is set, Anthropic first. */
+function llmProvider(env: NodeJS.ProcessEnv): 'anthropic' | 'gemini' | null {
+  const named = env.LLM_PROVIDER;
+  if (named === 'anthropic' || named === 'gemini') return named;
+  if (named) throw new Error('LLM_PROVIDER must be anthropic or gemini.');
+  if (env.ANTHROPIC_API_KEY) return 'anthropic';
+  return env.GEMINI_API_KEY ? 'gemini' : null;
+}
+
 /** Reads settings from the environment. Load .env with node's --env-file-if-exists flag. */
 export function loadConfig(env: NodeJS.ProcessEnv) {
   const positive = (name: string, fallback: number): number => {
@@ -27,10 +36,15 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     dataDir: path.resolve(repoRoot, env.DATA_DIR || 'data'),
     databaseUrl: env.DATABASE_URL || undefined,
     appDatabaseUrl: env.APP_DATABASE_URL || undefined,
+    llmProvider: llmProvider(env),
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
+    geminiApiKey: env.GEMINI_API_KEY || undefined,
     draftModel: env.DRAFT_MODEL || 'claude-sonnet-5-5',
     approverModel: env.APPROVER_MODEL || 'claude-opus-5-5',
     rewriteModel: env.REWRITE_MODEL || 'claude-haiku-5-5',
+    geminiDraftModel: env.GEMINI_DRAFT_MODEL || 'gemini-3.8-flash',
+    geminiApproverModel: env.GEMINI_APPROVER_MODEL || 'gemini-4-hydrogen',
+    geminiRewriteModel: env.GEMINI_REWRITE_MODEL || 'gemini-3.5-flash-lite',
     maxBytes: positive('MAX_BYTES', 25 * 1024 * 1024),
     maxPages: positive('MAX_PAGES', 500),
     maxDocsPerUser: positive('MAX_DOCS_PER_USER', 50),

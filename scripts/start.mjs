@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { geminiWarning } from './provider-warning.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(self), '..');
@@ -61,6 +62,10 @@ async function start() {
   console.log('Checking the embedding model (about 35 MB is downloaded on the first run)...');
   const fetched = spawnSync(process.execPath, [self, '--fetch-model'], { stdio: 'inherit' });
   if (fetched.status !== 0) process.exit(1);
+
+  // Last, so that the build output does not scroll it away.
+  const warning = geminiWarning(process.env);
+  if (warning) console.warn(warning);
 
   await import(built('server.js'));
 }

@@ -15,7 +15,12 @@ export const signupSchema = z.object({
 export const loginSchema = z.object({ email, password });
 export const deleteAccountSchema = z.object({ password });
 
-export type UserDto = { id: string; email: string };
+export type UserDto = {
+  id: string;
+  email: string;
+  /** Sent by /api/auth/me only when answers come from Gemini, so that the user can be warned. */
+  llmProvider?: 'gemini';
+};
 export type ApiError = { error: { code: string; message: string; documentId?: string } };
 
 export type DocumentDto = {

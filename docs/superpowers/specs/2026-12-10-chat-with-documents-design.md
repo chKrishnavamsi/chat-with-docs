@@ -113,6 +113,19 @@ that follow instructions found in a document.
 
 Models are set by environment variables.
 
+## Second provider: Google Gemini (added 2026-12-11)
+So that the app can run at no cost. `llm/gemini.ts` implements the same interface with the
+`@google/genai` Interactions API; `LLM_PROVIDER`, or else whichever key is set (Anthropic first),
+chooses. It replaces "one required secret" with one of `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`.
+
+- No native citations: sources are escaped text between per-request random tags, the drafter returns
+  JSON naming source and block numbers, invalid ones are dropped and quotes are cut from our text.
+  The uncited-claim check and approver gate are unchanged.
+- Fail closed: a safety block is a refusal (drafter) or a rejection (approver); unreadable or
+  unfinished output is an error (drafter) or a rejection (approver).
+- `store: false` on every request. The free tier's terms still allow Google to use the content and
+  human reviewers to read it, so the web app and `npm start` say so.
+
 ## Screens
 Sign up / sign in. One workspace: document list (upload, status, new version, delete) beside a
 chat with citations, and a source viewer. Usable on a phone.

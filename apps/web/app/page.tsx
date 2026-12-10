@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AccountMenu } from '../components/AccountMenu';
 import { Chat } from '../components/Chat';
 import { DocumentPanel, UPLOAD_INPUT_ID } from '../components/DocumentPanel';
+import { ProviderNotice } from '../components/ProviderNotice';
 import { SourceViewer } from '../components/SourceViewer';
 import { api, ApiFailure } from '../lib/api';
 
@@ -101,6 +102,7 @@ export default function Workspace() {
           <AccountMenu user={user} />
         </div>
       </header>
+      <ProviderNotice user={user} />
       <main
         className={`grid min-h-0 flex-1 grid-cols-1 grid-rows-1 md:grid-cols-[18rem_minmax(0,1fr)] ${source ? 'xl:grid-cols-[18rem_minmax(0,1fr)_30rem]' : ''}`}
       >

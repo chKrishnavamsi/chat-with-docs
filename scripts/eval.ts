@@ -1,5 +1,6 @@
 // npm run eval: asks the questions in samples/questions.json against the real models, through the
-// app's own API, and says which answers were right. Needs ANTHROPIC_API_KEY. Costs a little money.
+// app's own API, and says which answers were right. Needs ANTHROPIC_API_KEY (costs a little money) or
+// GEMINI_API_KEY (free tier, whose rate limits can make questions fail).
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -13,19 +14,21 @@ import { loadConfig } from '../apps/api/src/config.js';
 import { createDb } from '../apps/api/src/db/db.js';
 import { localEmbedder } from '../apps/api/src/ingest/embedder.js';
 import { createWorker } from '../apps/api/src/ingest/worker.js';
-import { anthropicLlm } from '../apps/api/src/llm/anthropic.js';
+import { createLlm } from '../apps/api/src/llm/index.js';
 import { grade, type EvalFile } from './grade.js';
 
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 const config = loadConfig(process.env);
-if (!config.anthropicApiKey) {
+if (!(config.llmProvider === 'gemini' ? config.geminiApiKey : config.anthropicApiKey)) {
+  const name = config.llmProvider === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY or GEMINI_API_KEY';
   console.error(
-    'ANTHROPIC_API_KEY is not set. The evaluation asks the real models, so it needs a key.\n' +
+    `${name} is not set. The evaluation asks the real models, so it needs a key.\n` +
       'Add it to .env and run "npm run eval" again. Nothing was run.',
   );
   process.exit(1);
 }
+console.log(`Provider: ${config.llmProvider}`);
 
 const samples = new URL('../samples/', import.meta.url);
 const evaluation: EvalFile = JSON.parse(await readFile(new URL('questions.json', samples), 'utf8'));
@@ -34,7 +37,7 @@ const evaluation: EvalFile = JSON.parse(await readFile(new URL('questions.json',
 const db = await createDb({});
 const embedder = localEmbedder(path.join(config.dataDir, 'models'));
 const worker = createWorker({ db, config, embedder });
-const app = createApp({ db, config: { ...config, secureCookies: false }, embedder, worker, llm: anthropicLlm(config) });
+const app = createApp({ db, config: { ...config, secureCookies: false }, embedder, worker, llm: createLlm(config) });
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { createDb } from './db/db.js';
 import { localEmbedder } from './ingest/embedder.js';
 import { createWorker } from './ingest/worker.js';
-import { anthropicLlm } from './llm/anthropic.js';
+import { createLlm } from './llm/index.js';
 
 const db = await createDb({
   dataDir: path.join(config.dataDir, 'db'),
@@ -18,8 +18,13 @@ const worker = createWorker({ db, config, embedder });
 // Documents a previous run left half processed.
 await worker.resume();
 
-if (!config.anthropicApiKey) console.warn('ANTHROPIC_API_KEY is not set: documents work, but questions will not be answered. Add it to .env and restart.');
-const llm = anthropicLlm(config);
+const key = config.llmProvider === 'gemini' ? config.geminiApiKey : config.anthropicApiKey;
+if (!key) {
+  const name =
+    config.llmProvider === 'gemini' ? 'GEMINI_API_KEY' : config.llmProvider ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_API_KEY or GEMINI_API_KEY';
+  console.warn(`${name} is not set: documents work, but questions will not be answered. Add it to .env and restart.`);
+}
+const llm = createLlm(config);
 // The same two levels up from src/ and from dist/.
 const webDir = fileURLToPath(new URL('../../web/out', import.meta.url));
 const server = createApp({ db, config, embedder, worker, llm, webDir }).listen(config.port, config.host, (error) => {
