@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Independent of the working directory: npm runs workspace scripts inside apps/api.
-const defaultDataDir = fileURLToPath(new URL('../../../data', import.meta.url));
+// Paths are relative to this, not the working directory: npm runs workspace scripts in apps/api.
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Reads settings from the environment. Load .env with node's --env-file-if-exists flag. */
 export function loadConfig(env: NodeJS.ProcessEnv) {
@@ -15,7 +15,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
   };
   return {
     port: positive('PORT', 4000),
-    dataDir: path.resolve(env.DATA_DIR || defaultDataDir),
+    dataDir: path.resolve(repoRoot, env.DATA_DIR || 'data'),
     databaseUrl: env.DATABASE_URL || undefined,
     appDatabaseUrl: env.APP_DATABASE_URL || undefined,
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,

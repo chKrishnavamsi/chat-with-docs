@@ -46,6 +46,10 @@ describe('config', () => {
     expect(loadConfig({ NODE_ENV: 'production', SECURE_COOKIES: 'false' }).secureCookies).toBe(false);
   });
 
+  test('a relative DATA_DIR is resolved from the repository root, not the working directory', () => {
+    expect(loadConfig({ DATA_DIR: './elsewhere' }).dataDir).toBe(path.join(root, 'elsewhere'));
+  });
+
   // A typo must not silently switch a spending limit off.
   test.each(['abc', '-1', '1.5', '0'])('rejects the limit %s', (value) => {
     expect(() => loadConfig({ MAX_QUESTIONS_GLOBAL_DAY: value })).toThrow(/MAX_QUESTIONS_GLOBAL_DAY/);
