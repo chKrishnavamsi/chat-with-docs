@@ -71,15 +71,16 @@ What differs from the Anthropic path:
 - Requests are sent with `store: false`, so no interaction is saved for later retrieval. That does
   not change the free tier's data-use terms.
 
-**None of this has been run against the real Gemini API**: no key was available. It is tested with a
-fake client and with the real SDK over a stubbed network.
+`npm run eval` has been run against the real Gemini free tier; see the results below.
 
 ## What has and has not been verified
 
-- **Nothing that involves Claude or Gemini has been run against the real API.** No key was available while
-  building. The answering code is tested with a fake model and a fake client. So there are no
-  accuracy, latency or cost figures here, and `npm run eval` has never run to completion with real
-  answers. Please treat answer quality as untested until you run it.
+- **Gemini, free tier (2026-12-11):** `npm run eval` passed 7 of 9 sample questions. Neither failure
+  was a wrong answer: one question passed the 60 s limit and the last hit the free rate limit, and
+  both said so and listed passages. Answered questions took 16 to 52 seconds, so some will time out;
+  `ANSWER_TIMEOUT_MS` raises the limit. This is one run on nine questions over small made-up files.
+- **Claude has not been run against the real API**: no Anthropic key was available. That path is
+  tested with a fake client, so its quality, latency and cost are unmeasured.
 - Run for real, with the real local embedding model: install, build, start and upload of the samples,
   on Windows 11 with Node 26. Node 22, macOS and Linux have not been tried.
 - The Dockerfile has not been built (no Docker on the machine).
@@ -173,7 +174,7 @@ text and quotes of every answer that used it. You can delete a conversation or y
 - **Hostile documents.** Document text is passed as data, the models have no tools, and answers
   render without links. This lowers the risk of an injected instruction; it does not remove it, and
   it has not been attacked with a real model.
-- **The 60 s limit** has not been measured against real response times.
+- **The 60 s limit** is tight on Gemini's free tier (see above) and unmeasured on Claude.
 
 ## Deploying
 

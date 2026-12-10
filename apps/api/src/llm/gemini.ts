@@ -105,7 +105,7 @@ export function draftRequest(model: string, question: string, sources: Source[],
     wrap(asked, question) +
     (feedback ? revisionNote(feedback) : '');
   const input = [...sendable(sources).map((i) => sourcePart(tag, sources[i]!, String(i + 1))), text(prompt)];
-  return request(model, JSON_DRAFT_SYSTEM, input, 'medium', DRAFT_JSON);
+  return request(model, JSON_DRAFT_SYSTEM, input, 'low', DRAFT_JSON);
 }
 
 export function approveRequest(model: string, input: Parameters<Llm['approve']>[0]): InteractionRequest {
@@ -122,7 +122,7 @@ export function approveRequest(model: string, input: Parameters<Llm['approve']>[
     ];
   });
   const prompt = `The source passages above are between ${tag} tags.\n\n${reviewPrompt(input)}`;
-  return request(model, APPROVE_SYSTEM + TAGGED_APPROVE_NOTE, [...passages, ...pages, text(prompt)], 'high', VERDICT_JSON);
+  return request(model, APPROVE_SYSTEM + TAGGED_APPROVE_NOTE, [...passages, ...pages, text(prompt)], 'medium', VERDICT_JSON);
 }
 
 function parseJson<T>(schema: z.ZodType<T>, output: string | undefined): T | null {

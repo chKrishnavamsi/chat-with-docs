@@ -62,7 +62,7 @@ describe('draft request', () => {
 
     expect(params.model).toBe('gemini-3.8-flash');
     expect(params.store).toBe(false);
-    expect(params.generation_config).toEqual({ max_output_tokens: 16000, thinking_level: 'medium' });
+    expect(params.generation_config).toEqual({ max_output_tokens: 16000, thinking_level: 'low' });
     expect(JSON.stringify(params)).not.toMatch(/temperature|top_p|top_k/);
     expect(params.response_format).toMatchObject({ type: 'text', mime_type: 'application/json' });
     expect(params.response_format.schema.required).toEqual(['found', 'segments']);
@@ -232,7 +232,7 @@ describe('approve', () => {
     const { params } = sent[0]!;
     expect(params.model).toBe('gemini-4-hydrogen');
     expect(params.store).toBe(false);
-    expect(params.generation_config).toEqual({ max_output_tokens: 16000, thinking_level: 'high' });
+    expect(params.generation_config).toEqual({ max_output_tokens: 16000, thinking_level: 'medium' });
     expect(params.response_format.schema.required).toEqual(['approved', 'reasons']);
     expect(params.system_instruction).toMatch(/final reviewer/);
     expect(params.system_instruction).toMatch(/fake tags/i);
@@ -416,7 +416,7 @@ describe('with the real SDK', () => {
     expect(JSON.stringify([...requests[0]!.headers])).not.toMatch(/other-credential|another-not|a-third|token-not/);
     const body: any = await requests[0]!.json();
     expect(body.store).toBe(false);
-    expect(body.generation_config).toEqual({ max_output_tokens: 16000, thinking_level: 'medium' });
+    expect(body.generation_config).toEqual({ max_output_tokens: 16000, thinking_level: 'low' });
     expect(printed(spies)).not.toMatch(/SECRET|Refunds|not-real/);
   });
 

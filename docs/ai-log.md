@@ -159,3 +159,9 @@ the fix.
   The module did not parse.
 - Caught: the first test run and the typecheck.
 - Fix: the two characters replaced by their escapes.
+
+## 2026-12-11, Gemini provider: thinking levels too high to answer in time
+
+- Wrong: the draft was set to `medium` thinking and the approver to `high` without measuring them.
+- Caught: the first run of `npm run eval` with a real key: 4 of 9 questions passed the 60 s limit.
+- Fix: draft `low`, approver `medium`. The next run had one timeout and no wrong answers.
