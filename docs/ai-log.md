@@ -12,3 +12,12 @@ the fix.
   and the app role reported as a member of the owning role). A small probe script confirmed it.
 - Fix: the tests now name the superuser (`SET SESSION AUTHORIZATION postgres`). Product code was
   not affected; it only uses `SET LOCAL ROLE`.
+
+## 2026-12-10, Task 1: pg transaction handle stayed open during COMMIT and ROLLBACK
+
+- Wrong: the node-postgres adapter marked a transaction finished only after COMMIT or ROLLBACK had
+  completed. A branch still running (an early `Promise.all` rejection, a timeout) could send a query
+  meanwhile; it ran after the transaction as the owning role, able to see every user's rows.
+- Caught: code review. The builder's test only queried after the transaction had fully ended.
+- Fix: the handle is closed as soon as the callback settles. Tests query through it while COMMIT or
+  ROLLBACK is in flight and expect rejection.

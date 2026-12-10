@@ -6,6 +6,8 @@ const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
 
 const log = vi.hoisted(() => [] as string[]);
+// Called while COMMIT or ROLLBACK is in flight.
+const onEnd = vi.hoisted(() => ({ run: () => {} }));
 
 vi.mock('pg', async () => {
   const { PGlite } = await import('@electric-sql/pglite');
@@ -30,6 +32,7 @@ vi.mock('pg', async () => {
       return {
         query: async (sql: string, params?: unknown[]) => {
           log.push(`${this.role}: ${sql.slice(0, 40)}`);
+          if (sql === 'COMMIT' || sql === 'ROLLBACK') onEnd.run();
           if (params) return server.query(sql, params);
           const results = await server.exec(sql);
           return results.at(-1) ?? { rows: [] };
@@ -85,6 +88,25 @@ describe.each([
     await expect(leaked!.query('select 1')).rejects.toThrow(/finished/);
     expect(log.at(-1)).toMatch(/ROLLBACK/);
     expect((await db.asUser(A, (q) => q.query('select * from conversations'))).rows).toHaveLength(1);
+    await db.close();
+  });
+
+  // A branch left behind by Promise.all or a timeout must not run after the identity is dropped.
+  test.each(['returns', 'throws'])('a branch still querying after the callback %s is refused', async (outcome) => {
+    const db = await createDb(options);
+    let ending!: () => void;
+    const endStarted = new Promise<void>((resolve) => (ending = resolve));
+    let branch!: Promise<unknown>;
+    const work = db.asUser(A, async (q) => {
+      onEnd.run = ending;
+      branch = endStarted.then(() => q.query('select * from conversations'));
+      branch.catch(() => {});
+      if (outcome === 'throws') throw new Error('boom');
+    });
+    if (outcome === 'throws') await expect(work).rejects.toThrow('boom');
+    else await work;
+    onEnd.run = () => {};
+    await expect(branch).rejects.toThrow(/finished/);
     await db.close();
   });
 });

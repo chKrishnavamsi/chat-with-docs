@@ -116,14 +116,18 @@ async function inTransaction<T>(pool: pg.Pool, fn: (tx: MigrationTx) => Promise<
   let finished = false;
   let broken = false;
   const run = async (sql: string, params?: unknown[]) => {
-    // The client goes back to the pool afterwards and may then serve another user.
+    // pg runs queries in arrival order, so one issued after the callback settles would run outside
+    // the transaction, without the restricted role, or on a client already serving another user.
     if (finished) throw new Error('This transaction has already finished.');
     return client.query(sql, params);
   };
   const tx: MigrationTx = { query: run, exec: (sql) => run(sql) };
   try {
     await client.query('BEGIN');
-    const result = await fn(tx);
+    // Close q before COMMIT or ROLLBACK is sent, not after it has completed.
+    const result = await fn(tx).finally(() => {
+      finished = true;
+    });
     // COMMIT of a failed transaction reports success but rolls back.
     const commit = await client.query('COMMIT');
     if (commit.command === 'ROLLBACK') throw new Error('Transaction was rolled back.');
@@ -134,7 +138,6 @@ async function inTransaction<T>(pool: pg.Pool, fn: (tx: MigrationTx) => Promise<
     });
     throw error;
   } finally {
-    finished = true;
     client.release(broken);
   }
 }
