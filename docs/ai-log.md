@@ -64,3 +64,11 @@ the fix.
   hold about 750 MB and take the server down.
 - Caught: code review.
 - Fix: at most 2 uploads at a time per user and 4 in all, refused with 429 before the body is read.
+
+## 2026-12-10, Task 5: retrieval tests that passed against broken retrieval
+
+- Wrong: two of the builder's tests did not test what they were named for. The neighbour test still
+  passed when every result brought its neighbours (the cap of 12 hid the extra ones), and the exact
+  identifier test still passed when all question words were required instead of any one.
+- Caught: the builder's self-review, by breaking the query on purpose and rerunning the tests.
+- Fix: the neighbour test raises the cap, and the identifier question has words the passage lacks.
