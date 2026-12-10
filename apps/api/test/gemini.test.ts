@@ -434,6 +434,13 @@ describe('with the real SDK', () => {
     expect(printed(spies)).not.toContain('SECRET');
   });
 
+  test('a reply the service wants continued is not followed up, and is not an answer', async () => {
+    const requests = serve(200, { id: 'i1', status: 'requires_continuation', continuation_token: 't', steps: [] });
+    spyConsole();
+    await expect(geminiLlm(config).draft('q', sources, null, signal())).rejects.toMatchObject({ name: expect.any(String) });
+    expect(requests).toHaveLength(1);
+  });
+
   test('a safety block is a refusal', async () => {
     serve(400, { error: { code: 'prohibited_content', message: 'blocked' } });
     spyConsole();

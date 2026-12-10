@@ -19,7 +19,9 @@ import {
 } from './shared.js';
 import { LlmError, type Draft, type DraftSegment, type Llm, type Verdict } from './types.js';
 
-type InteractionRequest = Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming;
+type InteractionRequest = Interactions.InteractionCreateParams.CreateModelInteractionParamsNonStreaming & {
+  automatic_continuation?: boolean;
+};
 type InputPart = Interactions.TextContent | Interactions.DocumentContent;
 type Reply = { status?: string; output_text?: string; errors?: { code?: string }[] };
 
@@ -71,6 +73,8 @@ function request(
   return {
     model,
     store: false,
+    // One request per call: a failed follow-up would hide why it failed. A cut-off reply is not an answer.
+    automatic_continuation: false,
     system_instruction: system,
     input,
     generation_config: { max_output_tokens: MAX_TOKENS, thinking_level: thinking },
@@ -215,6 +219,7 @@ function logFailure(error: unknown): void {
 function sdkClient(apiKey: string): GeminiClient {
   // With this set the SDK prints whole requests, document text included.
   delete process.env.GOOGLE_GENAI_DEBUG;
+  delete process.env.GOOGLE_GENAI_API_VERSION;
   // Key, backend and address are given, so that no other setting on the machine decides them.
   const sdk = new GoogleGenAI({ apiKey, vertexai: false, httpOptions: { baseUrl: ENDPOINT } });
   return { interactions: { create: (params, options) => sdk.interactions.create(params, options) } };
