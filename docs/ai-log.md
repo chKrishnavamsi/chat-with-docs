@@ -21,3 +21,10 @@ the fix.
 - Caught: code review. The builder's test only queried after the transaction had fully ended.
 - Fix: the handle is closed as soon as the callback settles. Tests query through it while COMMIT or
   ROLLBACK is in flight and expect rejection.
+
+## 2026-12-10, Task 2: non-API 404s did not carry our security headers
+
+- Wrong: the builder's catch-all 404 covered only `/api`. Other unknown paths fell through to
+  Express's final handler, which replaces the Content-Security-Policy with its own.
+- Caught: the header test for `/` failed on its first run against the implementation.
+- Fix: the JSON 404 now covers every path, so each response keeps the app's headers.

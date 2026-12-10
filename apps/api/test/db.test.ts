@@ -14,7 +14,8 @@ const CONV = '00000000-0000-4000-8000-0000000000e1';
 const MSG = '00000000-0000-4000-8000-0000000000f1';
 
 const USER_TABLES = ['documents', 'chunks', 'conversations', 'messages'] as const;
-const ALL_TABLES = ['users', 'sessions', 'usage_daily', ...USER_TABLES] as const;
+const SYSTEM_TABLES = ['users', 'sessions', 'usage_daily'] as const;
+const ALL_TABLES = [...SYSTEM_TABLES, ...USER_TABLES] as const;
 
 let db: Db;
 
@@ -104,7 +105,7 @@ describe('identity', () => {
 });
 
 describe('row-level security', () => {
-  test.each(USER_TABLES)('is enabled and forced on %s', async (table) => {
+  test.each(ALL_TABLES)('is enabled and forced on %s', async (table) => {
     const r = await db.asSystem((q) =>
       q.query('select relrowsecurity e, relforcerowsecurity f from pg_class where oid = $1::regclass', [table]),
     );
@@ -174,8 +175,30 @@ describe('row-level security', () => {
     ).rejects.toThrow(/foreign key/);
   });
 
-  test.each(['users', 'sessions', 'usage_daily'])('app role has no access to %s', async (table) => {
+  test.each(SYSTEM_TABLES)('app role has no access to %s', async (table) => {
     await expect(db.asUser(A, (q) => q.query(`select * from ${table}`))).rejects.toThrow(/permission denied/);
+  });
+
+  test.each(SYSTEM_TABLES)('%s has only the owner policy', async (table) => {
+    const r = await db.asSystem((q) => q.query('select policyname from pg_policies where tablename = $1', [table]));
+    expect(r.rows).toEqual([{ policyname: 'owner_rows' }]);
+  });
+
+  // A grant added by mistake, or by a host's default privileges, must still expose nothing.
+  test.each(SYSTEM_TABLES)('another database role sees no %s rows even when granted access', async (table) => {
+    await expect(
+      db.asSystem(async (q) => {
+        await q.query('create role other_role nosuperuser nobypassrls');
+        await q.query('grant usage on schema public to other_role');
+        await q.query(`grant select, delete on ${table} to other_role`);
+        await q.query('set local role other_role');
+        const seen = (await q.query(`select * from ${table}`)).rows;
+        const gone = (await q.query(`delete from ${table} returning *`)).rows;
+        // Rolling back also removes the role.
+        throw new Error(`seen ${seen.length}, deleted ${gone.length}`);
+      }),
+    ).rejects.toThrow('seen 0, deleted 0');
+    expect(await count(table)).toBe(table === 'users' ? 2 : 1);
   });
 });
 

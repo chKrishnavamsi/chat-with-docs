@@ -1,0 +1,33 @@
+import path from 'node:path';
+import { createApp } from './app.js';
+import { config } from './config.js';
+import { createDb } from './db/db.js';
+
+const db = await createDb({
+  dataDir: path.join(config.dataDir, 'db'),
+  databaseUrl: config.databaseUrl,
+  appDatabaseUrl: config.appDatabaseUrl,
+});
+
+const server = createApp({ db, config }).listen(config.port, (error) => {
+  if (error) {
+    console.error(`Could not listen on port ${config.port}: ${error.message}`);
+    process.exit(1);
+  }
+  console.log(`API listening on http://localhost:${config.port}`);
+});
+
+// Close the embedded database properly rather than being killed in the middle of a write.
+let stopping = false;
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    server.close();
+    server.closeAllConnections();
+    db.close().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  });
+}

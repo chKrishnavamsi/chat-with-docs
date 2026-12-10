@@ -23,6 +23,7 @@ describe('config', () => {
       maxQuestionsGlobalDay: 500,
       answerTimeoutMs: 60_000,
       secureCookies: false,
+      trustProxy: false,
     });
   });
 
@@ -48,6 +49,16 @@ describe('config', () => {
 
   test('a relative DATA_DIR is resolved from the repository root, not the working directory', () => {
     expect(loadConfig({ DATA_DIR: './elsewhere' }).dataDir).toBe(path.join(root, 'elsewhere'));
+  });
+
+  test.each([
+    ['', false],
+    ['false', false],
+    ['true', true],
+    ['1', 1],
+    ['loopback', 'loopback'],
+  ])('TRUST_PROXY=%j', (value, expected) => {
+    expect(loadConfig({ TRUST_PROXY: value }).trustProxy).toBe(expected);
   });
 
   // A typo must not silently switch a spending limit off.

@@ -130,3 +130,20 @@ CREATE POLICY app_rows ON messages TO __APP_ROLE__
   WITH CHECK (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
 DROP POLICY IF EXISTS owner_rows ON messages;
 CREATE POLICY owner_rows ON messages TO CURRENT_USER USING (true) WITH CHECK (true);
+
+-- System tables get the owner policy only: with no policy of their own, every other role is
+-- denied, whatever it has been granted.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE users FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS owner_rows ON users;
+CREATE POLICY owner_rows ON users TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sessions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS owner_rows ON sessions;
+CREATE POLICY owner_rows ON sessions TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE usage_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage_daily FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS owner_rows ON usage_daily;
+CREATE POLICY owner_rows ON usage_daily TO CURRENT_USER USING (true) WITH CHECK (true);

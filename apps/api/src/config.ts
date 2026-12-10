@@ -4,6 +4,13 @@ import { fileURLToPath } from 'node:url';
 // Paths are relative to this, not the working directory: npm runs workspace scripts in apps/api.
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
+/** Express's "trust proxy": a hop count, a switch, or names and subnets such as "loopback". */
+function trustProxy(raw: string | undefined): boolean | number | string {
+  if (!raw || raw === 'false') return false;
+  if (raw === 'true') return true;
+  return /^\d+$/.test(raw) ? Number(raw) : raw;
+}
+
 /** Reads settings from the environment. Load .env with node's --env-file-if-exists flag. */
 export function loadConfig(env: NodeJS.ProcessEnv) {
   const positive = (name: string, fallback: number): number => {
@@ -28,6 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     maxQuestionsPerUserDay: positive('MAX_QUESTIONS_PER_USER_DAY', 50),
     maxQuestionsGlobalDay: positive('MAX_QUESTIONS_GLOBAL_DAY', 500),
     answerTimeoutMs: positive('ANSWER_TIMEOUT_MS', 60_000),
+    trustProxy: trustProxy(env.TRUST_PROXY),
     secureCookies: env.SECURE_COOKIES ? env.SECURE_COOKIES === 'true' : env.NODE_ENV === 'production',
   };
 }
