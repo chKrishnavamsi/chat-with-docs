@@ -1,0 +1,132 @@
+-- Idempotent: runs on every start. __APP_ROLE__ is the restricted role (see db.ts).
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- System tables: only the owning connection may touch them.
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS usage_daily (
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  day date NOT NULL,
+  questions int NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
+
+-- User data. Children reference (parent id, user_id) because foreign key checks ignore
+-- row-level security: a row can only hang off a parent with the same owner.
+CREATE TABLE IF NOT EXISTS documents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('pdf', 'docx', 'txt', 'md')),
+  version int NOT NULL DEFAULT 1,
+  status text NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'ready', 'failed')),
+  error text,
+  file bytea NOT NULL,
+  size int NOT NULL,
+  pages int,
+  unreadable_pages int[] NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (id, user_id)
+);
+CREATE INDEX IF NOT EXISTS documents_user_idx ON documents (user_id);
+
+CREATE TABLE IF NOT EXISTS chunks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id uuid NOT NULL,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  ordinal int NOT NULL,
+  page int,
+  section text,
+  char_start int NOT NULL,
+  char_end int NOT NULL,
+  blocks jsonb NOT NULL,
+  text text NOT NULL,
+  embedding vector(384),
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED,
+  FOREIGN KEY (document_id, user_id) REFERENCES documents (id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS chunks_document_idx ON chunks (document_id, ordinal);
+CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
+CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING gin (tsv);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  title text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (id, user_id)
+);
+CREATE INDEX IF NOT EXISTS conversations_user_idx ON conversations (user_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id uuid NOT NULL,
+  user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('user', 'assistant')),
+  status text CHECK (status IN ('answered', 'not_found', 'unreliable', 'redacted')),
+  content text NOT NULL DEFAULT '',
+  citations jsonb NOT NULL DEFAULT '[]',
+  passages jsonb NOT NULL DEFAULT '[]',
+  sources jsonb NOT NULL DEFAULT '[]', -- [{documentId, version}]
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (conversation_id, user_id) REFERENCES conversations (id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages (conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS messages_user_idx ON messages (user_id);
+
+-- Privileges: user data only.
+GRANT USAGE ON SCHEMA public TO __APP_ROLE__;
+REVOKE ALL ON users, sessions, usage_daily FROM __APP_ROLE__;
+GRANT SELECT, INSERT, UPDATE, DELETE ON documents, chunks, conversations, messages TO __APP_ROLE__;
+
+-- Row-level security. app_rows limits the app role to its own rows; owner_rows lets the
+-- migrating role (asSystem) work although security is forced on the owner too.
+-- An unset or empty app.user_id matches nothing.
+ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE documents FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_rows ON documents;
+CREATE POLICY app_rows ON documents TO __APP_ROLE__
+  USING (user_id = nullif(current_setting('app.user_id', true), '')::uuid)
+  WITH CHECK (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+DROP POLICY IF EXISTS owner_rows ON documents;
+CREATE POLICY owner_rows ON documents TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chunks FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_rows ON chunks;
+CREATE POLICY app_rows ON chunks TO __APP_ROLE__
+  USING (user_id = nullif(current_setting('app.user_id', true), '')::uuid)
+  WITH CHECK (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+DROP POLICY IF EXISTS owner_rows ON chunks;
+CREATE POLICY owner_rows ON chunks TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE conversations FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_rows ON conversations;
+CREATE POLICY app_rows ON conversations TO __APP_ROLE__
+  USING (user_id = nullif(current_setting('app.user_id', true), '')::uuid)
+  WITH CHECK (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+DROP POLICY IF EXISTS owner_rows ON conversations;
+CREATE POLICY owner_rows ON conversations TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_rows ON messages;
+CREATE POLICY app_rows ON messages TO __APP_ROLE__
+  USING (user_id = nullif(current_setting('app.user_id', true), '')::uuid)
+  WITH CHECK (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+DROP POLICY IF EXISTS owner_rows ON messages;
+CREATE POLICY owner_rows ON messages TO CURRENT_USER USING (true) WITH CHECK (true);

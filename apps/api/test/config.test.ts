@@ -1,0 +1,53 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+import { loadConfig } from '../src/config.js';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+
+describe('config', () => {
+  test('defaults work with an empty environment', () => {
+    expect(loadConfig({})).toEqual({
+      port: 4000,
+      dataDir: path.join(root, 'data'),
+      databaseUrl: undefined,
+      appDatabaseUrl: undefined,
+      anthropicApiKey: undefined,
+      draftModel: 'claude-sonnet-5-5',
+      approverModel: 'claude-opus-5-5',
+      rewriteModel: 'claude-haiku-5-5',
+      maxBytes: 25 * 1024 * 1024,
+      maxPages: 500,
+      maxDocsPerUser: 50,
+      maxQuestionsPerUserDay: 50,
+      maxQuestionsGlobalDay: 500,
+      answerTimeoutMs: 60_000,
+      secureCookies: false,
+    });
+  });
+
+  test('environment variables override, and blank ones count as unset', () => {
+    const config = loadConfig({
+      PORT: '8080',
+      MAX_PAGES: '10',
+      DRAFT_MODEL: 'other',
+      APPROVER_MODEL: '',
+      ANTHROPIC_API_KEY: '',
+      NODE_ENV: 'production',
+    });
+    expect(config).toMatchObject({
+      port: 8080,
+      maxPages: 10,
+      draftModel: 'other',
+      approverModel: 'claude-opus-5-5',
+      anthropicApiKey: undefined,
+      secureCookies: true,
+    });
+    expect(loadConfig({ NODE_ENV: 'production', SECURE_COOKIES: 'false' }).secureCookies).toBe(false);
+  });
+
+  // A typo must not silently switch a spending limit off.
+  test.each(['abc', '-1', '1.5', '0'])('rejects the limit %s', (value) => {
+    expect(() => loadConfig({ MAX_QUESTIONS_GLOBAL_DAY: value })).toThrow(/MAX_QUESTIONS_GLOBAL_DAY/);
+  });
+});
