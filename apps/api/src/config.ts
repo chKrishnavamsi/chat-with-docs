@@ -50,7 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     maxDocsPerUser: positive('MAX_DOCS_PER_USER', 50),
     maxQuestionsPerUserDay: positive('MAX_QUESTIONS_PER_USER_DAY', 50),
     maxQuestionsGlobalDay: positive('MAX_QUESTIONS_GLOBAL_DAY', 500),
-    answerTimeoutMs: // Gemini's free tier took up to 52 s on the sample questions, so it gets longer.
+    // Gemini's free tier took up to 52 s on the sample questions, so it gets longer.
     answerTimeoutMs: positive('ANSWER_TIMEOUT_MS', llmProvider(env) === 'gemini' ? 120_000 : 60_000),
     trustProxy: trustProxy(env.TRUST_PROXY),
     secureCookies: env.SECURE_COOKIES ? env.SECURE_COOKIES === 'true' : env.NODE_ENV === 'production',

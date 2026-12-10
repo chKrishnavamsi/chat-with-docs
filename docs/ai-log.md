@@ -165,3 +165,10 @@ the fix.
 - Wrong: the draft was set to `medium` thinking and the approver to `high` without measuring them.
 - Caught: the first run of `npm run eval` with a real key: 4 of 9 questions passed the 60 s limit.
 - Fix: draft `low`, approver `medium`. The next run had one timeout and no wrong answers.
+
+## 2026-12-11, time limit change: committed a file that did not parse
+
+- Wrong: a scripted edit doubled `answerTimeoutMs:` in `config.ts`, and the same command committed
+  without stopping on the failed checks.
+- Caught: the test run and typecheck in that command.
+- Fix: the doubled name removed and all checks rerun in a follow-up commit.
