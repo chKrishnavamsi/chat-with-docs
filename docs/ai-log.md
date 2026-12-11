@@ -172,3 +172,10 @@ the fix.
   without stopping on the failed checks.
 - Caught: the test run and typecheck in that command.
 - Fix: the doubled name removed and all checks rerun in a follow-up commit.
+
+## 2026-12-11, Groq provider: invisible line separators written into the source, again
+
+- Wrong: moving shared code to `llm/tagged.ts`, the file again got the Unicode line and paragraph
+  separator characters in place of their escapes, the same mistake as with the Gemini provider.
+- Caught: the typecheck.
+- Fix: the characters replaced by their escapes.

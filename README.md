@@ -5,9 +5,9 @@ the passages it came from. If the app cannot answer reliably, it says so instead
 
 ## Run it
 
-**You need an API key**, either Anthropic (paid) or [Google Gemini](#running-on-gemini-at-no-cost)
-(free tier, with a serious privacy cost). Without one you can sign up and upload, but no question will
-be answered.
+**You need an API key**: Anthropic (paid), [Groq](#running-on-groq-at-no-cost) (free tier) or
+[Google Gemini](#running-on-gemini-at-no-cost) (free tier, with a serious privacy cost). Without one you
+can sign up and upload, but no question will be answered.
 
 You also need Node 22.13 or newer. No database or Docker.
 
@@ -15,7 +15,7 @@ You also need Node 22.13 or newer. No database or Docker.
 git clone <this repository>
 cd <its folder>
 copy .env.example .env      (macOS and Linux: cp .env.example .env)
-                            open .env and set ANTHROPIC_API_KEY=... (or GEMINI_API_KEY=...)
+                            open .env and set ANTHROPIC_API_KEY=... (or GROQ_API_KEY=... or GEMINI_API_KEY=...)
 npm start
 ```
 
@@ -34,7 +34,7 @@ Other commands, from the repository root:
 | --- | --- |
 | `npm test` | Unit and integration tests. No key, no network. |
 | `npm run typecheck` | TypeScript, strict |
-| `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs a key (Anthropic costs a little; Gemini's free limits may fail some questions). Run `npm start` or `npm install` once first. |
+| `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs a key (Anthropic costs a little; the free limits of Groq and Gemini may fail some questions). Run `npm start` or `npm install` once first. |
 | `npm run dev` | API and web app with reload |
 
 ## Verifying email addresses
@@ -65,6 +65,47 @@ this on keep working and are not asked to verify.
 This is tested with a fake mailer and a local stand-in server; **no mail has been sent through a real
 provider**.
 
+## Running on Groq at no cost
+
+Your questions and the retrieved passages (with file names and section titles) are sent to Groq. Its
+[data page](https://console.groq.com/docs/your-data) says inputs and outputs are not retained by default
+but may be logged for up to 30 days to deal with reliability problems or abuse; Zero Data Retention can
+be turned on in the console. That page says nothing either way about training.
+
+1. Create a key at https://console.groq.com/keys.
+2. In `.env`, set `GROQ_API_KEY=...` and leave `ANTHROPIC_API_KEY` empty. `LLM_PROVIDER=groq` chooses
+   Groq whatever other keys are set. Without it the order is Anthropic, Groq, Gemini, so a Gemini key
+   may stay in the file.
+3. `npm start`. It says where your data goes, and so does the app.
+
+| Step | Default model | Setting |
+| --- | --- | --- |
+| Rewrite a follow-up | `openai/gpt-oss-20b` | `GROQ_REWRITE_MODEL` |
+| Draft | `openai/gpt-oss-120b` | `GROQ_DRAFT_MODEL` |
+| Approve | `qwen/qwen3.8-27b` | `GROQ_APPROVER_MODEL` |
+
+The models differ so that each step draws on its own per-minute limit. The draft and approve models
+must support strict structured output.
+
+What differs from the Anthropic path:
+
+- **Fewer passages are read.** Groq's published limit is 8,000 tokens a minute per model, so each
+  request is kept to about 5,000 (`GROQ_MAX_INPUT_TOKENS`, estimated at one token to three bytes, not
+  counted exactly). The drafter gets the best-ranked passages that fit, often fewer than the 12
+  retrieved, so it can miss an exception or say "couldn't find" when a lower-ranked passage had the
+  answer.
+- **The approver always sees every cited passage**, or the answer is rejected unchecked. It may not see
+  all the other passages the drafter saw.
+- **Text only.** The approver does not get the original PDF pages, so a table that was extracted wrongly
+  is not caught by comparing it with the page.
+- **Citations are chosen by the model**, as on Gemini: numbers that do not exist are dropped and the
+  quote is cut from your file's text.
+- **Free limits.** A revision or a quick second question can exceed a minute's allowance, and there is a
+  daily one. You then get "the free Groq limit has been reached, try again later".
+
+This path is tested only with a fake client and a stubbed network. **It has not been run against the real
+Groq API**, and the free plan's exact limits were not confirmed.
+
 ## Running on Gemini at no cost
 
 > **Privacy warning.** On Gemini's free tier, Google uses what you send (your questions, the passages
@@ -75,8 +116,8 @@ provider**.
 > the EEA, Switzerland or the UK to use paid services only.
 
 1. Create a key at https://aistudio.google.com/apikey.
-2. In `.env`, set `GEMINI_API_KEY=...` and leave `ANTHROPIC_API_KEY` empty. (With both set,
-   Anthropic is used unless `LLM_PROVIDER=gemini`.)
+2. In `.env`, set `GEMINI_API_KEY=...` and leave `ANTHROPIC_API_KEY` and `GROQ_API_KEY` empty. (With
+   others set, Gemini is used only with `LLM_PROVIDER=gemini`.)
 3. `npm start`. It prints the warning above, and the app shows it to signed-in users.
 
 | Step | Default model | Setting |
@@ -108,6 +149,8 @@ What differs from the Anthropic path:
   both said so and listed passages. Answered questions took 16 to 52 seconds, so some will time out;
   The limit on Gemini has since been raised to
   120 s (`ANSWER_TIMEOUT_MS` overrides it); the sample questions have not been rerun with it. This is one run on nine questions over small made-up files.
+- **Groq has not been run against the real API** either. Whether its limits leave room for a revision,
+  its answer quality and its latency are unmeasured.
 - **Claude has not been run against the real API**: no Anthropic key was available. That path is
   tested with a fake client, so its quality, latency and cost are unmeasured.
 - Run for real, with the real local embedding model: install, build, start and upload of the samples,
@@ -141,12 +184,13 @@ is repeated in each passage cut from it. Passages are embedded on your machine
 
 Nothing is shown until it has passed. You see progress steps, not streaming text.
 
-With Gemini the same steps run on the models [above](#running-on-gemini-at-no-cost).
+With [Groq](#running-on-groq-at-no-cost) or [Gemini](#running-on-gemini-at-no-cost) the same steps run on
+their models, with the differences listed there.
 
 **What leaves your machine:** the question, the retrieved passages with their file names and section
-titles, and the cited PDF pages go to the model provider's API: Anthropic, or Google if Gemini is
-used (see the [privacy warning](#running-on-gemini-at-no-cost)). Follow-ups also send recent
-questions and answers.
+titles, and the cited PDF pages go to the model provider's API: Anthropic, Groq (no PDF pages; see
+[above](#running-on-groq-at-no-cost)) or Google (see the
+[privacy warning](#running-on-gemini-at-no-cost)). Follow-ups also send recent questions and answers.
 
 **Privacy.** Every query for your data runs as a restricted database role with row-level security,
 so a missing `WHERE` returns nothing from other users. Another user's id gives "not found".
@@ -181,8 +225,9 @@ text and quotes of every answer that used it. You can delete a conversation or y
 
 ## Biggest risks
 
-- **The approver and drafter share blind spots.** Both come from one vendor (Claude, or Gemini). A misreading they have in
-  common will be approved. A citation proves where text came from, not that it was understood.
+- **The approver and drafter can share blind spots.** On Claude and Gemini both come from one vendor; on
+  Groq they are two vendors' models. A misreading they have in common will be approved. A citation proves
+  where text came from, not that it was understood.
 - **The approver sees only what was retrieved.** An exception on a page that search did not bring back
   can be missed. Questions about a whole document ("summarise", "list every...") are weak for the
   same reason.

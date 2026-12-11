@@ -138,6 +138,18 @@ chooses. It replaces "one required secret" with one of `ANTHROPIC_API_KEY` or `G
 - `store: false` on every request. The free tier's terms still allow Google to use the content and
   human reviewers to read it, so the web app and `npm start` say so.
 
+## Third provider: Groq (added 2026-12-11)
+Gemini's free limits ran out too fast. `llm/groq.ts` uses the `groq-sdk` chat completions API with strict
+JSON schema output; `GROQ_API_KEY` joins the keys, and unset `LLM_PROVIDER` picks Anthropic, then Groq,
+then Gemini. Framing, citation checks and fail-closed behaviour are shared with Gemini (`llm/tagged.ts`).
+
+- Different default models for rewrite, draft and approve, because the token limit is per model.
+- Each request is held to an estimated `GROQ_MAX_INPUT_TOKENS`: the drafter gets the best-ranked sources
+  that fit, under their original numbers. The approver gets every cited source or rejects without a call.
+- Text only: no PDF pages go to the approver.
+- Reasoning is kept out of replies. Only server faults are retried, never rate limits.
+- Groq may log inputs and outputs for up to 30 days; the web app and `npm start` say where data goes.
+
 ## Screens
 Sign up / sign in. One workspace: document list (upload, status, new version, delete) beside a
 chat with citations, and a source viewer. Usable on a phone.

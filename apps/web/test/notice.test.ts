@@ -15,6 +15,13 @@ describe('free tier notice', () => {
     expect(out).toMatch(/people may read/);
   });
 
+  test('says where data goes when Groq is used, claiming nothing about training', () => {
+    const out = notice({ ...user, llmProvider: 'groq' });
+    expect(out).toMatch(/sent to Groq/);
+    expect(out).toMatch(/may be logged/);
+    expect(out).not.toMatch(/Gemini|train|improve/);
+  });
+
   test('is absent otherwise', () => {
     expect(notice(user)).toBe('');
   });

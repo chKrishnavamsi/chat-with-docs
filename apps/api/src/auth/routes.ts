@@ -83,8 +83,10 @@ export function authRouter(db: Db, config: Config, mailer?: Mailer): Router {
 
   router.get('/me', signedIn, async (req, res) => {
     const found = await db.asSystem((q) => q.query<UserDto>('SELECT id, email FROM users WHERE id = $1', [req.userId]));
-    const gemini = config.llmProvider === 'gemini' ? { llmProvider: 'gemini' as const } : {};
-    res.json({ ...found.rows[0]!, ...gemini } satisfies UserDto);
+    // Told only where there is something to say about where documents go.
+    const { llmProvider } = config;
+    const notice = llmProvider === 'gemini' || llmProvider === 'groq' ? { llmProvider } : {};
+    res.json({ ...found.rows[0]!, ...notice } satisfies UserDto);
   });
 
   router.delete('/account', signedIn, deleteLimit, async (req, res) => {

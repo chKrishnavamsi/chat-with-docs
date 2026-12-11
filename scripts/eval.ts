@@ -1,6 +1,6 @@
 // npm run eval: asks the questions in samples/questions.json against the real models, through the
-// app's own API, and says which answers were right. Needs ANTHROPIC_API_KEY (costs a little money) or
-// GEMINI_API_KEY (free tier, whose rate limits can make questions fail).
+// app's own API, and says which answers were right. Needs ANTHROPIC_API_KEY (costs a little money), or
+// GROQ_API_KEY or GEMINI_API_KEY (free tiers, whose rate limits can make questions fail).
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -14,17 +14,17 @@ import { loadConfig, withoutSmtp } from '../apps/api/src/config.js';
 import { createDb } from '../apps/api/src/db/db.js';
 import { localEmbedder } from '../apps/api/src/ingest/embedder.js';
 import { createWorker } from '../apps/api/src/ingest/worker.js';
-import { createLlm } from '../apps/api/src/llm/index.js';
+import { createLlm, providerKey } from '../apps/api/src/llm/index.js';
 import { grade, type EvalFile } from './grade.js';
 
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 // It signs up a made-up address, so no mail setting from .env may apply.
 const config = loadConfig(withoutSmtp(process.env));
-if (!(config.llmProvider === 'gemini' ? config.geminiApiKey : config.anthropicApiKey)) {
-  const name = config.llmProvider === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY or GEMINI_API_KEY';
+const key = providerKey(config);
+if (!key.value) {
   console.error(
-    `${name} is not set. The evaluation asks the real models, so it needs a key.\n` +
+    `${key.name} is not set. The evaluation asks the real models, so it needs a key.\n` +
       'Add it to .env and run "npm run eval" again. Nothing was run.',
   );
   process.exit(1);

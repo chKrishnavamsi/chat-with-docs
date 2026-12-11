@@ -39,7 +39,7 @@ export type UserDto = {
   id: string;
   email: string;
   /** Sent by /api/auth/me only when answers come from Gemini, so that the user can be warned. */
-  llmProvider?: 'gemini';
+  llmProvider?: 'gemini' | 'groq';
 };
 export type ApiError = { error: { code: string; message: string; documentId?: string } };
 

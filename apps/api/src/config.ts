@@ -11,12 +11,13 @@ function trustProxy(raw: string | undefined): boolean | number | string {
   return /^\d+$/.test(raw) ? Number(raw) : raw;
 }
 
-/** The named provider, or else whichever key is set, Anthropic first. */
-function llmProvider(env: NodeJS.ProcessEnv): 'anthropic' | 'gemini' | null {
+/** The named provider, or else whichever key is set, Anthropic, then Groq, then Gemini. */
+function llmProvider(env: NodeJS.ProcessEnv): 'anthropic' | 'gemini' | 'groq' | null {
   const named = env.LLM_PROVIDER;
-  if (named === 'anthropic' || named === 'gemini') return named;
-  if (named) throw new Error('LLM_PROVIDER must be anthropic or gemini.');
+  if (named === 'anthropic' || named === 'gemini' || named === 'groq') return named;
+  if (named) throw new Error('LLM_PROVIDER must be anthropic, gemini or groq.');
   if (env.ANTHROPIC_API_KEY) return 'anthropic';
+  if (env.GROQ_API_KEY) return 'groq';
   return env.GEMINI_API_KEY ? 'gemini' : null;
 }
 
@@ -68,12 +69,19 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     llmProvider: llmProvider(env),
     anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
     geminiApiKey: env.GEMINI_API_KEY || undefined,
+    groqApiKey: env.GROQ_API_KEY || undefined,
     draftModel: env.DRAFT_MODEL || 'claude-sonnet-5-5',
     approverModel: env.APPROVER_MODEL || 'claude-opus-5-5',
     rewriteModel: env.REWRITE_MODEL || 'claude-haiku-5-5',
     geminiDraftModel: env.GEMINI_DRAFT_MODEL || 'gemini-3.8-flash',
     geminiApproverModel: env.GEMINI_APPROVER_MODEL || 'gemini-4-hydrogen',
     geminiRewriteModel: env.GEMINI_REWRITE_MODEL || 'gemini-3.5-flash-lite',
+    // Different models, because Groq counts its per-minute token limit for each one.
+    groqDraftModel: env.GROQ_DRAFT_MODEL || 'openai/gpt-oss-120b',
+    groqApproverModel: env.GROQ_APPROVER_MODEL || 'qwen/qwen3.8-27b',
+    groqRewriteModel: env.GROQ_REWRITE_MODEL || 'openai/gpt-oss-20b',
+    // The estimated size of one request. With the reply it has to stay under 8,000 a minute.
+    groqMaxInputTokens: positive('GROQ_MAX_INPUT_TOKENS', 5000),
     maxBytes: positive('MAX_BYTES', 25 * 1024 * 1024),
     maxPages: positive('MAX_PAGES', 500),
     maxDocsPerUser: positive('MAX_DOCS_PER_USER', 50),
