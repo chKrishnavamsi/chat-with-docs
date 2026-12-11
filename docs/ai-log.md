@@ -1,6 +1,6 @@
 # AI mistake log
 
-Real mistakes made by the AI and caught by a test or a review: what was wrong, how it was caught,
+Real mistakes made by the AI and caught by a test, a review or real use: what was wrong, how it was caught,
 the fix.
 
 ## 2026-12-10, Task 1: assumed PGlite undoes `SET SESSION AUTHORIZATION`

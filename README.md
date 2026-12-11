@@ -28,9 +28,6 @@ Try it with the files in `samples/`: upload `leave-policy-v1.md`, then use **New
 `leave-policy-v2.md`; add `price-list.pdf` and `supplier-terms.md` (which hides an instruction aimed
 at the model). `samples/questions.json` lists questions and what each one tests.
 
-PDF reading now takes pages set in columns one column at a time. **Documents uploaded before this
-change must be uploaded again to be re-read**; their stored text is not rebuilt.
-
 Other commands, from the repository root:
 
 | Command | What it does |
@@ -150,13 +147,12 @@ What differs from the Anthropic path:
 
 - **Gemini, free tier (2026-12-11):** `npm run eval` passed 7 of 9 sample questions. Neither failure
   was a wrong answer: one question passed the 60 s limit then in force and the last hit the free rate limit, and
-  both said so and listed passages. Answered questions took 16 to 52 seconds, so some will time out;
-  The limit on Gemini has since been raised to
-  120 s (`ANSWER_TIMEOUT_MS` overrides it); the sample questions have not been rerun with it. This is one run on nine questions over small made-up files.
+  both said so and listed passages. Answered questions took 16 to 52 seconds. The limit on Gemini
+  has since been raised to 120 s (`ANSWER_TIMEOUT_MS` overrides it); the sample questions have not been rerun with it. This is one run on nine questions over small made-up files.
 - **Groq, free tier (2026-12-11):** with 65 s between questions, `npm run eval` passed 7 of 9. The two
-  failures hit the rate limit and said so; no answer was wrong. Answers took 1 to 5 seconds. In later
-  use, a real two-column PDF showed that the limit makes a revised answer slow (about 30 s), and a
-  second question straight afterwards can still fail. The nine questions have not been rerun since
+  failures hit the rate limit and said so; no answer was wrong. Answers took 1 to 5 seconds. Later use
+  showed that an answer needing a revision takes about 30 s, because of the limit, and that a second
+  question straight afterwards can still fail. The nine questions have not been rerun since
   the fix for that limit.
 - **Two-column pages are not always read column by column.** Where in doubt the page is read straight
   across, because splitting a table is worse. This mixed a sidebar into the main text on a real file;
@@ -174,8 +170,8 @@ One Node process: Express serves the API and the Next.js static export on one po
 Postgres with pgvector, embedded (PGlite) unless `DATABASE_URL` is set.
 
 **Upload.** The type is decided from the file's bytes. Text is extracted in a separate thread with
-time and memory limits. PDF columns (such as a sidebar beside the main text) are
-read one after the other, and PDF tables are rebuilt from the positions of the text, and a table's header
+time and memory limits. Where it is safe to tell, PDF
+columns are read one after the other (see [Biggest risks](#biggest-risks) for when not), and PDF tables are rebuilt from the positions of the text, and a table's header
 is repeated in each passage cut from it. Passages are embedded on your machine
 (`bge-small-en-v1.5`), so no document text goes to an embedding company.
 
@@ -215,7 +211,7 @@ text and quotes of every answer that used it. You can delete a conversation or y
 
 | Decision | Why | What it costs |
 | --- | --- | --- |
-| Show an answer only after a second, stronger model approves it | A wrong answer is worse than no answer | Slower, at least two model calls per answer, no streaming, and some good answers will be declined |
+| Show an answer only after a second model call approves it (a stronger model on Claude) | A wrong answer is worse than no answer | Slower, at least two model calls per answer, no streaming, and some good answers will be declined |
 | Citations from the API's citation feature | Quotes are verbatim from what we sent | The drafter cannot also return structured output |
 | One database for files, text, vectors and chats | Delete and replace are single transactions | Files in the database will not scale to large volumes |
 | Embedded Postgres by default | One command, nothing to install | One process only |
@@ -267,7 +263,8 @@ text and quotes of every answer that used it. You can delete a conversation or y
   version until you delete the document or the conversation.
 - **Hostile documents.** Document text is passed as data, the models have no tools, and answers
   render without links. This lowers the risk of an injected instruction; it does not remove it, and
-  it has not been attacked with a real model.
+  only the one injected instruction in the samples has been tried
+  against a real model.
 - **The time limit** (60 s on Claude, 120 s on Gemini and Groq) is unmeasured on Claude, and Gemini's free
   tier can make people wait close to a minute.
 
@@ -293,7 +290,8 @@ in `.env.example`.
 Built with Claude Code and the superpowers skills. The design was written first, then a plan of eight
 tasks. For each task a Sonnet 5.5 builder agent wrote tests and then code (Opus 5.5 built the
 answering task), and Opus 5.5, as chief approver, reviewed it against the design before the next one
-started.
+started. The later additions (Gemini, Groq, emailed sign-up codes, column reading) were built and
+reviewed the same way; several of their faults were found only by using the app.
 
 ### One place the AI was wrong, and how it was caught
 
