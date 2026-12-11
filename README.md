@@ -3,6 +3,8 @@
 Sign up, upload PDF, Word, text or Markdown files, and ask questions about them. Every answer shows
 the passages it came from. If the app cannot answer reliably, it says so instead.
 
+**Demo video** (about 4 minutes): [watch on Google Drive](https://drive.google.com/file/d/13FqdWrsaXwdvz6LfTAC3D296mB5g9B5I/view?usp=sharing)
+
 ## Run it
 
 **You need an API key**: Anthropic (paid), [Groq](#running-on-groq-at-no-cost) (free tier) or
