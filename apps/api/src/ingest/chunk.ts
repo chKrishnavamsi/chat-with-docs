@@ -69,13 +69,14 @@ export function chunk(units: Unit[]): Chunk[] {
     const isHeader = header !== undefined && unit.text === header;
     const repeatable = header !== undefined && !isHeader && header.length <= MAX_HEADER_CHARS;
     // A chunk has one page, one column and one section; a run of bare headings goes with what follows it.
-    if (blocks.length && (unit.column || unit.page !== page || (unit.section !== section && !onlyHeadings))) flush();
+    if (blocks.length && ((unit.column && !onlyHeadings) || unit.page !== page || (unit.section !== section && !onlyHeadings))) flush();
 
     // A header should not be left at the foot of a chunk with none of its rows.
     const next = units[i + 1];
     if (isHeader && next?.table?.header === header && grown(unit.text.length + 1 + next.text.length) > TARGET_CHARS) flush();
 
-    const room = MAX_CHARS - (repeatable ? header.length + 1 : 0);
+    const heading = unit.text === unit.heading ? undefined : unit.heading;
+    const room = MAX_CHARS - (repeatable ? header.length + 1 : 0) - (heading ? heading.length + 1 : 0);
     for (const piece of split(unit.text, room)) {
       const block = piece.trim();
       const prefix = () => (repeatable && headed !== header ? header : null);
@@ -83,6 +84,7 @@ export function chunk(units: Unit[]): Chunk[] {
       if (blocks.length && grown(cost()) > TARGET_CHARS) flush();
       page = unit.page;
       section = unit.section;
+      if (heading && !blocks.length) add(heading);
       const repeated = prefix();
       if (repeated !== null) add(repeated);
       if (block) add(block);

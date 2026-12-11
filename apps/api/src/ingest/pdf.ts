@@ -14,8 +14,11 @@ const MAX_COLUMNS = 40;
 type Item = { x: number; y: number; w: number; size: number; str: string; font: string; rtl: boolean };
 /** Items with only word spaces between them: a table cell, or a stretch of a line of prose. */
 type Seg = { x0: number; x1: number; text: string; font: string; size: number; y: number };
-/** A stretch read top to bottom. `column` heads a page column; `own` carries on no earlier text. */
-type Flow = { lines: Line[]; column?: boolean; own?: boolean };
+/**
+ * A stretch read top to bottom. `column` heads a page column; `own` carries on no earlier text;
+ * `heading` is the full-width heading it stands under.
+ */
+type Flow = { lines: Line[]; column?: boolean; own?: boolean; heading?: string };
 type Line = { y: number; size: number; segs: Seg[] };
 type PageLayout = { number: number; height: number; upright: Line[]; turned: Line[][] };
 
@@ -217,10 +220,20 @@ function wholeLines(lines: Line[], x: number): Set<Line> {
   return whole;
 }
 
+/** Whether a string is set apart from the body of these strings by its size or typeface. */
+function emphasis(segs: Seg[]): (s: Seg) => boolean {
+  const chars = new Map<string, number>();
+  for (const s of segs) chars.set(s.font, (chars.get(s.font) ?? 0) + s.text.length);
+  const bodyFont = [...chars].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const bodySize = median(segs.map((s) => s.size));
+  return (s) => s.size > bodySize * 1.15 || s.font !== bodyFont;
+}
+
 /**
  * Where a page is split into columns that run independently, such as a sidebar of short lines beside
- * a main column, or null. Prose is not asked for. Instead the two sides must mostly not share
- * baselines, as the rows of a table would, and each must have a heading of its own.
+ * a main column, or null. Prose is not asked for. Instead the two sides must hardly share
+ * baselines, as the rows of a table would, and each must have a heading of its own. When in doubt the
+ * page is read across: a table split into labels and values is far worse than a mixed sidebar.
  */
 function findColumns(lines: Line[]): { x: number; whole: Set<Line> } | null {
   const segs = lines.flatMap((l) => l.segs);
@@ -228,16 +241,10 @@ function findColumns(lines: Line[]): { x: number; whole: Set<Line> } | null {
   const min = segs.reduce((n, s) => Math.min(n, s.x0), Infinity);
   const max = segs.reduce((n, s) => Math.max(n, s.x1), -Infinity);
 
-  const chars = new Map<string, number>();
-  for (const s of segs) chars.set(s.font, (chars.get(s.font) ?? 0) + s.text.length);
-  const bodyFont = [...chars].sort((a, b) => b[1] - a[1])[0]![0];
-  const bodySize = median(segs.map((s) => s.size));
-  const isHeading = ([s, ...more]: Seg[]) => {
-    // The length is checked first, which also bounds the pattern below.
-    if (!s || more.length || s.text.length > 60 || s.text.split(' ').length > 5) return false;
-    const capitals = /\p{Lu}.*\p{Lu}.*\p{Lu}/u.test(s.text) && !/[\p{Ll}\d]/u.test(s.text);
-    return s.size > bodySize * 1.15 || s.font !== bodyFont || capitals;
-  };
+  const standsOut = emphasis(segs);
+  // Capitals alone do not make a heading: values such as "VOID" or "TBC" are written that way.
+  const isHeading = ([s, ...more]: Seg[]) =>
+    s !== undefined && !more.length && s.text.length <= 60 && s.text.split(' ').length <= 5 && standsOut(s);
 
   let best: { x: number; whole: Set<Line>; crossing: number } | null = null;
   for (const edge of leftEdges(segs)) {
@@ -251,7 +258,11 @@ function findColumns(lines: Line[]): { x: number; whole: Set<Line> } | null {
     const right = split.filter((l) => rightOf(l, x).length);
     const fewer = Math.min(left.length, right.length);
     if (fewer < 4) continue;
-    if (split.filter((l) => sharesBaseline(l, x)).length > fewer * 0.5) continue;
+    // Rows of a table are evidence even when other lines come between them, as in wrapped cells where
+    // only the first lines line up. Rows already read across count too, if they lie among these lines.
+    const among = split.length ? lines.slice(lines.indexOf(split[0]!), lines.indexOf(split.at(-1)!) + 1) : [];
+    const shared = among.filter((l) => !straddles(l, x) && sharesBaseline(l, x)).length;
+    if ((shared >= 2 && shared * 5 > fewer) || (shared >= 3 && shared * 10 >= fewer)) continue;
     const headed = (side: typeof leftOf) => split.some((l) => !sharesBaseline(l, x) && isHeading(side(l, x)));
     if (headed(leftOf) && headed(rightOf)) best = { x, whole, crossing };
   }
@@ -268,18 +279,28 @@ function flows(lines: Line[], depth = 0): Flow[] {
   // Columns of prose carry a sentence from one to the next. Independent ones do not.
   const own = columns !== null;
   const out: Flow[] = [];
+  const standsOut = emphasis(lines.flatMap((l) => l.segs));
+  let heading: string | undefined;
   let across: Line[] = [];
   let left: Line[] = [];
   let right: Line[] = [];
   const pushAcross = () => {
-    if (across.length) out.push({ lines: across, own });
+    if (!across.length) return;
+    // A full-width heading just above independent columns belongs to each of them.
+    const last = across.at(-1)!;
+    const [seg, ...more] = last.segs;
+    const heads = own && !more.length && seg!.text.length <= 120 && straddles(last, gutter) && standsOut(seg!);
+    heading = heads ? seg!.text : undefined;
+    const body = heads ? across.slice(0, -1) : across;
+    if (body.length) out.push({ lines: body, own });
+    if (heads) out.push({ lines: [last], own, heading });
     across = [];
   };
   const pushColumns = () => {
     for (const side of [left, right]) {
       if (!side.length) continue;
       const [first, ...rest] = flows(side, depth + 1);
-      out.push({ ...first!, column: true, own: own || first!.own }, ...rest);
+      out.push(...[{ ...first!, column: true, own: own || first!.own }, ...rest].map((f) => ({ ...f, heading: f.heading ?? heading })));
     }
     left = [];
     right = [];
@@ -585,16 +606,20 @@ function assemble(pages: PageLayout[]): Unit[] {
   pages.forEach((page, p) => {
     // Set at the head of a column, so that the passage before it is not carried into it.
     let column = false;
+    // The full-width heading over the columns being read.
+    let heading: string | undefined;
     const emit = (text: string, header?: string) => {
       if (!text) return;
       const table = header === undefined ? {} : { table: { header } };
-      units.push({ text, page: page.number, section: null, ...table, ...(column ? { column } : {}) });
+      const under = heading === undefined ? { section: null } : { section: heading, heading };
+      units.push({ text, page: page.number, ...under, ...table, ...(column ? { column } : {}) });
       column = false;
     };
     // Held back, because a sentence may run on at the head of the next column.
     let pending = '';
     const flush = () => {
-      sentences(pending).forEach((s) => emit(s));
+      // A heading is repeated over passages, so it is kept in one piece.
+      (pending && pending === heading ? [pending] : sentences(pending)).forEach((s) => emit(s));
       pending = '';
     };
     const { head, body, foot } = layout[p]!;
@@ -608,6 +633,10 @@ function assemble(pages: PageLayout[]): Unit[] {
     const lead = found[0] && isContinuedNote(found[0]) ? 1 : 0;
 
     found.forEach((block, index) => {
+      if (block.start && block.start.heading !== heading) {
+        flush();
+        heading = block.start.heading;
+      }
       if (block.start?.column || block.start?.own) {
         // A column of prose that finishes the sentence before it belongs to the same passage.
         const mends = !block.start.own && 'prose' in block && /^\p{Ll}/u.test(lineText(block.prose[0]!));
@@ -652,6 +681,7 @@ function assemble(pages: PageLayout[]): Unit[] {
       }
     });
     flush();
+    heading = undefined;
     foot.forEach((l) => emit(lineText(l)));
   });
   return units;

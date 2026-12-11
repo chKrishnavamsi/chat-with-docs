@@ -239,10 +239,12 @@ text and quotes of every answer that used it. You can delete a conversation or y
   is not set apart from its rows, headers longer than about 560 characters (not repeated), columns
   very close together. The approver sees the original page, but only for cited pages, at most five.
   In Word files, a title row spanning the table can be taken for its header.
-- **PDF columns.** Guesswork too. Columns of short lines are separated only if each has a heading of
-  its own and most of their lines do not share a baseline. A sidebar set on the same line grid as the
-  main text, or one with no headings, is still read straight across. A page that is really a table with
-  its labels centred between lines, and headings in both columns, could be split.
+- **PDF columns.** Guesswork too, and when in doubt a page is read straight across. Columns of short
+  lines are separated only if each has a heading set apart by size or typeface (capitals alone do not
+  count) and very few of their lines share a baseline. So a sidebar set on the same line grid as the
+  main text, one with headings in plain capitals or none, or a long page where several lines happen to
+  line up, is still read across and can mix the two. A table whose cells never share a baseline, with
+  headings in both of its columns, could still be split into labels and values.
 - **The citation check is coarse.** A short statement with no numbers can pass it without a citation,
   leaving only the approver to catch it.
 - **Cost on a public URL.** Anyone can sign up and each question spends your money. The caps (50 per

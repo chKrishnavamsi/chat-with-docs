@@ -14,6 +14,8 @@ export type Unit = {
   table?: { header: string };
   /** The first text of a page column: it does not share a passage with what came before. */
   column?: boolean;
+  /** The full-width heading over this column. Every passage of the column shows it. */
+  heading?: string;
 };
 
 /** Far above any real document of 500 pages; it bounds memory and embedding time. */

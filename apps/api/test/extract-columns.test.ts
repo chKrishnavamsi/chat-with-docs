@@ -149,3 +149,105 @@ describe('tables are not mistaken for columns', () => {
     expect(all).not.toContain('Cargo Hold');
   });
 });
+
+/**
+ * A key and value table whose cells wrap at different line spacings, so that only the first lines of
+ * a row share a baseline, and rows with no such pair come in between.
+ */
+function wrappedTable(entries: [string[], string[], boolean?][], top = 80): Line[] {
+  let y = top;
+  return entries.flatMap(([label, value, centred]) => {
+    const lines: Line[] = [
+      ...label.map((text, i) => ({ x: 60, y: y + i * 18, text, bold: true })),
+      // A short value is centred in its cell, so it shares a baseline with nothing.
+      ...value.map((text, i) => ({ x: 220, y: y + (centred ? 9 : i * 12), text })),
+    ];
+    y += Math.max(label.length * 18, value.length * 12) + 8;
+    return lines;
+  });
+}
+
+/** Every row is still read as a row: its value comes after its label and before the next label. */
+function expectReadAcross(units: { text: string; column?: boolean }[], entries: [string[], string[], boolean?][]) {
+  expect(units.some((u) => u.column)).toBe(false);
+  const all = texts(units).join(' ');
+  let from = 0;
+  for (const [label, value] of entries) {
+    for (const part of [label[0]!, ...value.slice(0, 1)]) {
+      const at = all.indexOf(part, from);
+      expect(at, part).toBeGreaterThanOrEqual(0);
+      // Nothing of a later row may come first.
+      expect(all.slice(from, at)).not.toMatch(/Clause|Property/);
+      from = at + part.length;
+    }
+  }
+}
+
+describe('a table with wrapped cells is not split into labels and values', () => {
+  const clause = (n: number, value?: string[]): [string[], string[], boolean?] => [
+    [`Clause ${n}`, `section ${n}`],
+    value ?? [`Notice period of 3${n} days`, 'applies to this clause', 'in all regions'],
+    value !== undefined,
+  ];
+
+  test('a contract table over two pages, with short capital values', async () => {
+    const entries = Array.from({ length: 16 }, (_, i) => clause(i + 1, i % 3 === 1 ? ['VOID'] : undefined));
+    const bytes = await pdf([wrappedTable(entries.slice(0, 8)), wrappedTable(entries.slice(8))]);
+    const { units } = await extract(bytes, 'pdf', { maxPages: 5 });
+    expectReadAcross(units, entries);
+  });
+
+  test('a spec sheet with an empty value and a TBC value', async () => {
+    const entries: [string[], string[], boolean?][] = [
+      [['Property one', 'of the pump'], ['Delivers ninety litres', 'in every minute', 'when new']],
+      [['Property two', 'of the pump'], []],
+      [['Property three', 'of the pump'], ['TBC'], true],
+      [['Property four', 'of the pump'], ['Runs on mains power', 'or on a battery', 'for one hour']],
+      [['Property five', 'of the pump'], ['Weighs eleven kilos', 'without the hose', 'or the stand']],
+      [['Property six', 'of the pump'], ['Sealed against rain', 'and against dust', 'at the joints']],
+    ];
+    expectReadAcross(await read(wrappedTable(entries)), entries);
+  });
+
+  test('even when a value stands out like a heading', async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => clause(i + 1, i === 2 ? ['Withdrawn'] : undefined));
+    const lines = wrappedTable(entries).map((l) => (l.text === 'Withdrawn' ? { ...l, bold: true } : l));
+    expectReadAcross(await read(lines), entries);
+  });
+
+  test('a short value in capitals is not taken for a column heading', async () => {
+    // No two lines share a baseline here, so only the missing heading keeps the sides together.
+    const lines: Line[] = ['Cargo', 'Hold', 'Hatch', 'Winch', 'Anchor'].flatMap((key, i) => [
+      { x: 60, y: 100 + i * 40, text: key, bold: true },
+      { x: 220, y: 93 + i * 40, text: i === 2 ? 'VOID' : `first note on number ${i}` },
+      { x: 220, y: 107 + i * 40, text: `second note on number ${i}` },
+    ]);
+    expect((await read(lines)).some((u) => u.column)).toBe(false);
+  });
+});
+
+describe('a full-width heading above independent columns', () => {
+  const title = 'Duties and abilities of the harbour crew during the winter season';
+  const page: Line[] = [
+    { x: 36, y: 90, text: title, size: 14, bold: true },
+    ...column(25, 130, 21, side),
+    ...column(172, 133, 16, main),
+  ];
+
+  test('is carried by both columns and makes no passage of its own', async () => {
+    const chunks = chunk(await read(page));
+    expect(chunks).toHaveLength(2);
+    for (const c of chunks) {
+      expect(c.section).toBe(title);
+      expect(c.blocks[0]).toBe(title);
+      expect(c.blocks.filter((b) => b === title)).toHaveLength(1);
+    }
+    expect(chunks[0]!.text).toContain('Welding');
+    expect(chunks[1]!.text).toContain('Crane ticket');
+  });
+
+  test('counts its characters once', async () => {
+    const units = await read(page);
+    expect(chunk(units).at(-1)!.charEnd).toBe(texts(units).join('').length);
+  });
+});

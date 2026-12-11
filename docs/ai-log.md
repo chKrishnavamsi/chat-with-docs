@@ -200,3 +200,15 @@ the fix.
 - Caught: by real use, not by tests or review.
 - Fix: that call is retried once, and a not-found redraft after a rejected answer is shown as
   unreliable, with the closest passages.
+
+## 2026-12-11, PDF columns: wrapped tables split into labels and values
+
+- Wrong: the new column reading split key and value tables with wrapped cells into a chunk of labels
+  and a chunk of values, so a value could be given to the wrong row. These had been read correctly
+  before. It counted shared baselines against a half, which wrapped rows fall under, and took a value
+  in capitals such as "VOID" for a column heading. A full-width heading over two columns also became a
+  passage of its own that neither column carried. The tests and the report claiming tables were safe
+  covered only simple tables.
+- Caught: by review.
+- Fix: a few rows sharing a baseline, even far apart, now keep the page read across; capitals alone
+  are no longer a heading; the heading is repeated in both columns. Tests on made-up PDFs.
