@@ -40,7 +40,7 @@ Anti-goals: a plausible answer with no source; a demo that only works on prepare
   Groq: `GROQ_DRAFT_MODEL=openai/gpt-oss-120b`, `GROQ_APPROVER_MODEL=qwen/qwen3.8-27b`,
   `GROQ_REWRITE_MODEL=openai/gpt-oss-20b`.
 - Limits (env-overridable): 25 MB, 500 pages, 50 documents per user, 50 questions per user per day,
-  500 per day globally, 60 s per answer (120 s on Gemini).
+  500 per day globally, 60 s per answer (120 s on Gemini and Groq).
 - Embeddings: `Xenova/bge-small-en-v1.5`, 384 dims, normalised, cached in `./data/models`. Queries
   are prefixed `Represent this sentence for searching relevant passages: `.
 - Logs never contain document text, questions, answers, passwords, sign-up codes or tokens.

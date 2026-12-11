@@ -265,7 +265,7 @@ describe('approve', () => {
     expect(await result).toEqual(verdict);
     const { params } = sent[0]!;
     expect(params.model).toBe('qwen/qwen3.8-27b');
-    expect(params.max_completion_tokens).toBe(1500);
+    expect(params.max_completion_tokens).toBe(900);
     expect(params).toMatchObject({ reasoning_effort: 'low', reasoning_format: 'hidden' });
     expect(params.response_format.json_schema).toMatchObject({ name: 'review', strict: true });
     expect(params.response_format.json_schema.schema).toMatchObject({
@@ -469,5 +469,46 @@ describe('with the real SDK', () => {
     expect(requests).toHaveLength(calls);
     expect(printed(spies)).toContain(`status=${status} code=some_code`);
     expect(printed(spies)).not.toContain('SECRET');
+  });
+});
+
+describe('the per-minute limits of the free plan', () => {
+  const verdict = reply(JSON.stringify({ approved: true, reasons: 'ok' }));
+  const limited = (after?: string) =>
+    Object.assign(apiError(429, 'rate_limit_exceeded'), after === undefined ? {} : { headers: new Headers({ 'retry-after': after }) });
+
+  test('a short wait the service asks for is waited out, and the call made again', async () => {
+    quiet();
+    const { client, sent } = fakeClient(limited('0.02'), limited('0.02'), answer([], false));
+    expect(await groqLlm(config, client).draft('q', sources, null, signal())).toEqual({ kind: 'not_found' });
+    expect(sent).toHaveLength(3);
+  });
+
+  test.each([
+    ['a long wait', '600', 1],
+    ['no wait given', undefined, 1],
+    ['a limit that does not lift', '0.01', 3],
+  ])('%s gives up with the limit message', async (_, after, calls) => {
+    quiet();
+    const { client, sent } = fakeClient(limited(after), limited(after), limited(after), limited(after));
+    await expect(groqLlm(config, client).draft('q', sources, null, signal())).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(sent).toHaveLength(calls);
+  });
+
+  test('a cancelled question stops waiting', async () => {
+    quiet();
+    const { client, sent } = fakeClient(limited('30'), answer([], false));
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    await expect(groqLlm(config, client).draft('q', sources, null, controller.signal)).rejects.toThrow();
+    expect(sent).toHaveLength(1);
+  });
+
+  test('the review asks for less than the 1,000 output tokens a minute its model allows, and Groq gets 120 s', async () => {
+    const { client, sent } = fakeClient(verdict);
+    const draft: Draft = { kind: 'answer', segments: [{ text: 'Fee is 4%.', citations: [{ sourceIndex: 1, startBlock: 0, endBlock: 1, quote: 'Fee is 4%.' }] }] };
+    await groqLlm(config, client).approve({ question: 'q', originalQuestion: 'q', draft, sources, pagePdfs: [] }, signal());
+    expect(sent[0]!.params.max_completion_tokens).toBeLessThan(1000);
+    expect(config.answerTimeoutMs).toBe(120_000);
   });
 });

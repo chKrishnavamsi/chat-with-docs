@@ -183,7 +183,7 @@ is repeated in each passage cut from it. Passages are embedded on your machine
    before any review.
 5. Opus reviews the draft against the passages and, for PDFs, the cited original pages (left out
    beyond about 10 MB). There is one revision in all, whether step 4 or the review asked for it. A
-   second failure, a revision that gives up on an answer already rejected, a timeout (60 s, 120 s on Gemini) or any API error gives "I couldn't answer this reliably", with
+   second failure, a revision that gives up on an answer already rejected, a timeout (60 s, 120 s on Gemini and Groq) or any API error gives "I couldn't answer this reliably", with
    the closest passages to read yourself.
 
 Nothing is shown until it has passed. You see progress steps, not streaming text.
@@ -261,7 +261,7 @@ text and quotes of every answer that used it. You can delete a conversation or y
 - **Hostile documents.** Document text is passed as data, the models have no tools, and answers
   render without links. This lowers the risk of an injected instruction; it does not remove it, and
   it has not been attacked with a real model.
-- **The time limit** (60 s on Claude, 120 s on Gemini) is unmeasured on Claude, and Gemini's free
+- **The time limit** (60 s on Claude, 120 s on Gemini and Groq) is unmeasured on Claude, and Gemini's free
   tier can make people wait close to a minute.
 
 ## Deploying

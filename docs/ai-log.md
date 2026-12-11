@@ -229,3 +229,11 @@ the fix.
 - Caught: Opus review, with synthetic PDFs. The builder's own tests had passed each time.
 - Fix: sides that repeatedly start about a line apart are always read across. Some sidebars are now
   read straight across instead, which is the safer mistake.
+
+## 2026-12-11, Groq: every review could be refused by a limit nobody had checked
+
+- Wrong: the review asked for up to 1500 output tokens, while the free plan allows its model 1000 a
+  minute. Answers failed as "limit reached". The docs used did not list that limit, and tests with a
+  fake client could not show it.
+- Caught: the user, then a trace of the real requests.
+- Fix: the review asks for 900, and a rate limit that lifts within 45 s is waited out.

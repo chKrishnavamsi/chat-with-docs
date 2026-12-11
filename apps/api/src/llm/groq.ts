@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 // The only code that calls Groq. As with Gemini there are no document blocks or citations, so sources go
 // in as escaped text between random tags, the drafter replies in JSON that names blocks, and every quote
 // is cut from our own text. Text only: no PDF pages. The free per-minute token limit is small, so only
@@ -26,7 +27,11 @@ type LlmConfig = Pick<
 
 const ENDPOINT = 'https://api.groq.com';
 /** Reply limits, reasoning included. Each plus the input budget stays under 8,000 tokens a minute. */
-const MAX_TOKENS = { draft: 2000, approve: 1500, rewrite: 1000 };
+// The free plan also allows qwen only 1,000 output tokens a minute, so a review asks for less.
+const MAX_TOKENS = { draft: 2000, approve: 900, rewrite: 1000 };
+/** A rate limit that lifts this soon is waited out, this many times at most. */
+const LONGEST_WAIT_S = 45;
+const MAX_WAITS = 2;
 const BLOCKED_CODES = new Set(['content_filter', 'content_policy_violation', 'safety']);
 const SCHEMAS = jsonSchemas({ additionalProperties: false });
 const BLOCKED = Symbol('blocked');
@@ -143,6 +148,14 @@ const isUnfit = (error: unknown) =>
 
 const worthRetrying = (error: unknown) => Number((error as Failure).status) >= 500 || isUnfit(error);
 
+/** Seconds the service asks to wait out a rate limit, if that is short enough to be worth it. */
+function shortWait(error: unknown): number | undefined {
+  const failure = error as Failure & { headers?: { get?: (name: string) => string | null } };
+  if (failure.status !== 429) return undefined;
+  const seconds = Number(failure.headers?.get?.('retry-after') ?? NaN);
+  return seconds >= 0 && seconds <= LONGEST_WAIT_S ? seconds : undefined;
+}
+
 /** SDK errors as reasons a user can act on. Messages never include request or response bodies. */
 function plainError(error: unknown): unknown {
   if (error instanceof APIConnectionError) {
@@ -207,10 +220,22 @@ export function groqLlm(config: LlmConfig, injected?: GroqClient): Llm {
     const once = () => c.chat.completions.create(params, { signal, maxRetries: 0 });
     let reply: Reply;
     try {
-      reply = await once().catch((error) => {
+      const waited = async (): Promise<Reply> => {
+        for (let waits = 0; ; waits++) {
+          try {
+            return await once();
+          } catch (error) {
+            const seconds = shortWait(error);
+            if (signal.aborted || seconds === undefined || waits === MAX_WAITS) throw error;
+            logFailure(error);
+            await delay(seconds * 1000, undefined, { signal });
+          }
+        }
+      };
+      reply = await waited().catch((error) => {
         if (signal.aborted || !worthRetrying(error)) throw error;
         logFailure(error);
-        return once();
+        return waited();
       });
     } catch (error) {
       if (signal.aborted) throw error;
