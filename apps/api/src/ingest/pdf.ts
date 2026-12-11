@@ -13,7 +13,9 @@ const MAX_COLUMNS = 40;
 /** One string as drawn, in a frame where its baseline runs left to right and y grows downwards. */
 type Item = { x: number; y: number; w: number; size: number; str: string; font: string; rtl: boolean };
 /** Items with only word spaces between them: a table cell, or a stretch of a line of prose. */
-type Seg = { x0: number; x1: number; text: string; font: string };
+type Seg = { x0: number; x1: number; text: string; font: string; size: number; y: number };
+/** A stretch read top to bottom. `column` heads a page column; `own` carries on no earlier text. */
+type Flow = { lines: Line[]; column?: boolean; own?: boolean };
 type Line = { y: number; size: number; segs: Seg[] };
 type PageLayout = { number: number; height: number; upright: Line[]; turned: Line[][] };
 
@@ -69,6 +71,15 @@ async function readItems(page: PDFPageProxy, spend: (n: number) => void): Promis
 
 const BULLET = /^([•▪‣◦●■○*–—-]|\(?(\d{1,3}|[a-z]|[ivx]{1,5})[.)])$/i;
 
+/** A list marker set apart from its text is not a table column. */
+function mergeMarker(segs: Seg[]): Seg[] {
+  if (segs.length > 1 && BULLET.test(segs[0]!.text)) {
+    const [marker, body] = segs.splice(0, 2) as [Seg, Seg];
+    segs.unshift({ ...body, x0: marker.x0, text: `${marker.text} ${body.text}` });
+  }
+  return segs;
+}
+
 function toLine(items: Item[]): Line {
   items.sort((a, b) => a.x - b.x);
   const rtl = items.filter((i) => i.rtl).length * 2 > items.length;
@@ -95,13 +106,10 @@ function toLine(items: Item[]): Line {
       previous = item;
     }
     text = collapse(text);
-    if (text) segs.push({ x0: group.x0, x1: group.x1, text, font: group.items[0]!.font });
+    const { font, size, y } = group.items[0]!;
+    if (text) segs.push({ x0: group.x0, x1: group.x1, text, font, size, y });
   }
-  // A list marker set apart from its text is not a table column.
-  if (segs.length > 1 && BULLET.test(segs[0]!.text)) {
-    const [marker, body] = segs.splice(0, 2) as [Seg, Seg];
-    segs.unshift({ x0: marker.x0, x1: body.x1, text: `${marker.text} ${body.text}`, font: body.font });
-  }
+  mergeMarker(segs);
   if (rtl) segs.reverse();
   return { y: items[0]!.y, size: median(items.map((i) => i.size)), segs };
 }
@@ -164,31 +172,135 @@ function findGutter(lines: Line[]): number | null {
   return looksLikeProse(left) && looksLikeProse(right) ? x : null;
 }
 
-/** Puts lines into reading order: each column of prose from top to bottom, left to right. */
-function flows(lines: Line[], depth = 0): Line[][] {
-  const gutter = depth < 2 ? findGutter(lines) : null;
-  if (gutter === null) return [lines];
-  const out: Line[][] = [];
+const straddles = (line: Line, x: number) => line.segs.some((s) => s.x0 < x && s.x1 > x);
+const leftOf = (line: Line, x: number) => line.segs.filter((s) => s.x1 <= x);
+const rightOf = (line: Line, x: number) => line.segs.filter((s) => s.x0 >= x);
+
+/**
+ * Whether text on both sides of x sits on one baseline, as the cells of a table row do. Lines of
+ * separate columns are only ever near each other, however close.
+ */
+const sharesBaseline = (line: Line, x: number) =>
+  leftOf(line, x).some((a) => rightOf(line, x).some((b) => Math.abs(a.y - b.y) <= a.size * 0.15));
+
+/** The commonest left edges that several strings share: where a second column could begin. */
+function leftEdges(segs: Seg[]): number[] {
+  const count = new Map<number, number>();
+  for (const s of segs) count.set(Math.round(s.x0), (count.get(Math.round(s.x0)) ?? 0) + 1);
+  // A bounded number of places, since each one is then checked against every line.
+  const shared = [...count].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
+  return shared.slice(0, 60).map(([x]) => x);
+}
+
+/**
+ * Lines with text on both sides of x that follow one another closely are rows of a table, even when
+ * the gap between its cells falls on x. They are read across, as are the lines that straddle x.
+ */
+function wholeLines(lines: Line[], x: number): Set<Line> {
+  const whole = new Set(lines.filter((l) => straddles(l, x)));
+  let chain: number[] = [];
+  const close = () => {
+    const rows = chain.map((i) => lines[i]!);
+    if (rows.length >= 3 || (rows.length === 2 && rows.every((l) => l.segs.length > 2))) {
+      for (let i = chain[0]!; i <= chain.at(-1)!; i++) whole.add(lines[i]!);
+    }
+    chain = [];
+  };
+  lines.forEach((line, i) => {
+    if (whole.has(line)) return close();
+    if (!sharesBaseline(line, x)) return;
+    // One line of a wrapped cell may come between two rows.
+    if (chain.length && i - chain.at(-1)! > 2) close();
+    chain.push(i);
+  });
+  close();
+  return whole;
+}
+
+/**
+ * Where a page is split into columns that run independently, such as a sidebar of short lines beside
+ * a main column, or null. Prose is not asked for. Instead the two sides must mostly not share
+ * baselines, as the rows of a table would, and each must have a heading of its own.
+ */
+function findColumns(lines: Line[]): { x: number; whole: Set<Line> } | null {
+  const segs = lines.flatMap((l) => l.segs);
+  if (segs.length < 10) return null;
+  const min = segs.reduce((n, s) => Math.min(n, s.x0), Infinity);
+  const max = segs.reduce((n, s) => Math.max(n, s.x1), -Infinity);
+
+  const chars = new Map<string, number>();
+  for (const s of segs) chars.set(s.font, (chars.get(s.font) ?? 0) + s.text.length);
+  const bodyFont = [...chars].sort((a, b) => b[1] - a[1])[0]![0];
+  const bodySize = median(segs.map((s) => s.size));
+  const isHeading = ([s, ...more]: Seg[]) => {
+    // The length is checked first, which also bounds the pattern below.
+    if (!s || more.length || s.text.length > 60 || s.text.split(' ').length > 5) return false;
+    const capitals = /\p{Lu}.*\p{Lu}.*\p{Lu}/u.test(s.text) && !/[\p{Ll}\d]/u.test(s.text);
+    return s.size > bodySize * 1.15 || s.font !== bodyFont || capitals;
+  };
+
+  let best: { x: number; whole: Set<Line>; crossing: number } | null = null;
+  for (const edge of leftEdges(segs)) {
+    const x = edge - 2;
+    if (x < min + (max - min) * 0.15 || x > min + (max - min) * 0.85) continue;
+    const crossing = lines.filter((l) => straddles(l, x)).length;
+    if (crossing > lines.length * 0.4 || (best && crossing >= best.crossing)) continue;
+    const whole = wholeLines(lines, x);
+    const split = lines.filter((l) => !whole.has(l));
+    const left = split.filter((l) => leftOf(l, x).length);
+    const right = split.filter((l) => rightOf(l, x).length);
+    const fewer = Math.min(left.length, right.length);
+    if (fewer < 4) continue;
+    if (split.filter((l) => sharesBaseline(l, x)).length > fewer * 0.5) continue;
+    const headed = (side: typeof leftOf) => split.some((l) => !sharesBaseline(l, x) && isHeading(side(l, x)));
+    if (headed(leftOf) && headed(rightOf)) best = { x, whole, crossing };
+  }
+  return best;
+}
+
+/** Puts lines into reading order: each column from top to bottom, left to right. */
+function flows(lines: Line[], depth = 0): Flow[] {
+  if (depth >= 2) return [{ lines }];
+  const prose = findGutter(lines);
+  const columns = prose === null ? findColumns(lines) : null;
+  const gutter = prose ?? columns?.x;
+  if (gutter === undefined) return [{ lines }];
+  // Columns of prose carry a sentence from one to the next. Independent ones do not.
+  const own = columns !== null;
+  const out: Flow[] = [];
+  let across: Line[] = [];
   let left: Line[] = [];
   let right: Line[] = [];
-  const band = () => {
-    for (const side of [left, right]) if (side.length) for (const flow of flows(side, depth + 1)) out.push(flow);
+  const pushAcross = () => {
+    if (across.length) out.push({ lines: across, own });
+    across = [];
+  };
+  const pushColumns = () => {
+    for (const side of [left, right]) {
+      if (!side.length) continue;
+      const [first, ...rest] = flows(side, depth + 1);
+      out.push({ ...first!, column: true, own: own || first!.own }, ...rest);
+    }
     left = [];
     right = [];
   };
   for (const line of lines) {
     // A full-width heading ends the columns above it.
-    if (line.segs.some((s) => s.x0 < gutter && s.x1 > gutter)) {
-      band();
-      out.push([line]);
+    if (columns ? columns.whole.has(line) : straddles(line, gutter)) {
+      pushColumns();
+      across.push(line);
       continue;
     }
-    const before = line.segs.filter((s) => s.x1 <= gutter);
-    const after = line.segs.filter((s) => s.x0 >= gutter);
-    if (before.length) left.push({ ...line, segs: before });
-    if (after.length) right.push({ ...line, segs: after });
+    pushAcross();
+    for (const [side, part] of [
+      [left, leftOf(line, gutter)],
+      [right, rightOf(line, gutter)],
+    ] as const) {
+      if (part.length) side.push({ y: part[0]!.y, size: median(part.map((s) => s.size)), segs: mergeMarker(part) });
+    }
   }
-  band();
+  pushColumns();
+  pushAcross();
   return out;
 }
 
@@ -471,8 +583,13 @@ function assemble(pages: PageLayout[]): Unit[] {
   let carry: Carry | null = null;
 
   pages.forEach((page, p) => {
+    // Set at the head of a column, so that the passage before it is not carried into it.
+    let column = false;
     const emit = (text: string, header?: string) => {
-      if (text) units.push({ text, page: page.number, section: null, ...(header === undefined ? {} : { table: { header } }) });
+      if (!text) return;
+      const table = header === undefined ? {} : { table: { header } };
+      units.push({ text, page: page.number, section: null, ...table, ...(column ? { column } : {}) });
+      column = false;
     };
     // Held back, because a sentence may run on at the head of the next column.
     let pending = '';
@@ -485,11 +602,20 @@ function assemble(pages: PageLayout[]): Unit[] {
     carry = null;
 
     head.forEach((l) => emit(lineText(l)));
-    const found = [...flows(body), ...page.turned].flatMap((flow) => blocks(flow));
+    const order: Flow[] = [...flows(body), ...page.turned.map((lines) => ({ lines }))];
+    const found = order.flatMap((flow) => blocks(flow.lines).map((block, i) => ({ ...block, start: i ? undefined : flow })));
     // Only a caption saying so may come before the rest of a table.
     const lead = found[0] && isContinuedNote(found[0]) ? 1 : 0;
 
     found.forEach((block, index) => {
+      if (block.start?.column || block.start?.own) {
+        // A column of prose that finishes the sentence before it belongs to the same passage.
+        const mends = !block.start.own && 'prose' in block && /^\p{Ll}/u.test(lineText(block.prose[0]!));
+        if (!mends) {
+          flush();
+          column = true;
+        }
+      }
       if ('prose' in block) {
         for (const paragraph of paragraphs(block.prose)) {
           const open = pending && pending.length < MAX_JOINED && !'.!?:。'.includes(pending.at(-1)!);

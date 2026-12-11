@@ -7,7 +7,14 @@ export class IngestError extends Error {
   override name = 'IngestError';
 }
 
-export type Unit = { text: string; page: number | null; section: string | null; table?: { header: string } };
+export type Unit = {
+  text: string;
+  page: number | null;
+  section: string | null;
+  table?: { header: string };
+  /** The first text of a page column: it does not share a passage with what came before. */
+  column?: boolean;
+};
 
 /** Far above any real document of 500 pages; it bounds memory and embedding time. */
 export const MAX_TEXT_CHARS = 8_000_000;

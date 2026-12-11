@@ -68,8 +68,8 @@ export function chunk(units: Unit[]): Chunk[] {
     const header = unit.table?.header;
     const isHeader = header !== undefined && unit.text === header;
     const repeatable = header !== undefined && !isHeader && header.length <= MAX_HEADER_CHARS;
-    // A chunk has one page and one section; a run of bare headings goes with what follows it.
-    if (blocks.length && (unit.page !== page || (unit.section !== section && !onlyHeadings))) flush();
+    // A chunk has one page, one column and one section; a run of bare headings goes with what follows it.
+    if (blocks.length && (unit.column || unit.page !== page || (unit.section !== section && !onlyHeadings))) flush();
 
     // A header should not be left at the foot of a chunk with none of its rows.
     const next = units[i + 1];
