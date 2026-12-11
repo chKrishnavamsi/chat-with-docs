@@ -137,7 +137,11 @@ function errorCode(failure: Failure): string | undefined {
   return /^[a-z0-9_]{1,40}$/i.test(code) ? code : undefined;
 }
 
-const isServerFault = (error: unknown) => Number((error as Failure).status) >= 500;
+/** The model's output did not fit the schema. It samples, so asking again often succeeds. */
+const isUnfit = (error: unknown) =>
+  (error as Failure).status === 400 && errorCode(error as Failure)?.toLowerCase() === 'json_validate_failed';
+
+const worthRetrying = (error: unknown) => Number((error as Failure).status) >= 500 || isUnfit(error);
 
 /** SDK errors as reasons a user can act on. Messages never include request or response bodies. */
 function plainError(error: unknown): unknown {
@@ -204,7 +208,7 @@ export function groqLlm(config: LlmConfig, injected?: GroqClient): Llm {
     let reply: Reply;
     try {
       reply = await once().catch((error) => {
-        if (signal.aborted || !isServerFault(error)) throw error;
+        if (signal.aborted || !worthRetrying(error)) throw error;
         logFailure(error);
         return once();
       });
@@ -212,12 +216,8 @@ export function groqLlm(config: LlmConfig, injected?: GroqClient): Llm {
       if (signal.aborted) throw error;
       logFailure(error);
       const failure = error as Failure;
-      if (failure.status === 400) {
-        const code = errorCode(failure)?.toLowerCase() ?? '';
-        if (BLOCKED_CODES.has(code)) return BLOCKED;
-        // The model's output did not fit the schema.
-        if (code === 'json_validate_failed') return UNREADABLE;
-      }
+      if (isUnfit(error)) return UNREADABLE;
+      if (failure.status === 400 && BLOCKED_CODES.has(errorCode(failure)?.toLowerCase() ?? '')) return BLOCKED;
       throw plainError(error);
     }
     const choice = reply.choices?.[0];

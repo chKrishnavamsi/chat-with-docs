@@ -217,6 +217,25 @@ describe('when there is no answer', () => {
     expect(calls.draft).toEqual([]);
   });
 
+  test.each([
+    ['by the approver', answer(['WRONG-ONE refunds within 60 days.', 0]), [rejected('wrong')]],
+    ['for citing nothing', answer(['WRONG-ONE refunds within 60 days.']), []],
+  ])('an answer rejected %s, then not found: unreliable, not "not found"', async (_name, first, verdicts) => {
+    await refundPolicy();
+    const { llm } = fakeLlm({ drafts: [first, { kind: 'not_found' }], verdicts });
+    const message = await run(llm, 'refund window').result;
+    expect(message.status).toBe('unreliable');
+    expect(message.content).not.toMatch(/couldn't find/i);
+    expect(message.passages.length).toBeGreaterThan(0);
+    expect(await stored()).not.toMatch(/WRONG-/);
+  });
+
+  test('a refusal, then not found: not_found', async () => {
+    await refundPolicy();
+    const { llm } = fakeLlm({ drafts: [{ kind: 'refused' }, { kind: 'not_found' }] });
+    expect((await run(llm, 'refund').result).status).toBe('not_found');
+  });
+
   test('two refusals: unreliable', async () => {
     await refundPolicy();
     const { llm, calls } = fakeLlm({ drafts: [{ kind: 'refused' }, { kind: 'refused' }] });

@@ -151,6 +151,8 @@ export async function runPipeline(
       stage(attempt === 0 ? 'drafting' : 'revising');
       const draft: Draft = await guard(llm.draft(question, sources, feedback, signal));
       if (draft.kind === 'not_found') {
+        // An answer was drafted and rejected, so "not found" would be untrue: it is unreliable.
+        if (lastDraft) break;
         return { status: 'not_found', content: NOT_FOUND_TEXT, citations: [], passages: [], sources, notice };
       }
       if (draft.kind === 'refused') {

@@ -211,12 +211,24 @@ describe('draft response', () => {
     await expect(draft(response)).rejects.toBeInstanceOf(LlmError);
   });
 
-  test('output the service could not fit to the schema is unreadable', async () => {
+  const unfit = () => apiError(400, 'json_validate_failed');
+
+  test('output that does not fit the schema is asked for once more', async () => {
     quiet();
-    await expect(draft(apiError(400, 'json_validate_failed'))).rejects.toMatchObject({
+    const { client, sent } = fakeClient(unfit(), answer([], false));
+    expect(await groqLlm(config, client).draft('q', sources, null, signal())).toEqual({ kind: 'not_found' });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.params).toEqual(sent[0]!.params);
+  });
+
+  test('output the service twice could not fit to the schema is unreadable', async () => {
+    quiet();
+    const { client, sent } = fakeClient(unfit(), unfit());
+    await expect(groqLlm(config, client).draft('q', sources, null, signal())).rejects.toMatchObject({
       code: 'failed',
       message: 'The answer could not be read.',
     });
+    expect(sent).toHaveLength(2);
   });
 
   test('a refusal or content block is a refusal', async () => {
@@ -299,11 +311,21 @@ describe('approve', () => {
     ['cut off', reply(JSON.stringify(verdict), 'length')],
     ['filtered', reply(JSON.stringify(verdict), 'content_filter')],
     ['refused', reply(JSON.stringify(verdict), 'stop', { refusal: 'no' })],
-    ['schema failure', apiError(400, 'json_validate_failed')],
     ['content block', apiError(400, 'content_filter')],
   ])('%s is not approved', async (_name, response) => {
     quiet();
     expect((await approve(response).result).approved).toBe(false);
+  });
+
+  test('a review that does not fit the schema is asked for once more', async () => {
+    quiet();
+    const unfit = () => apiError(400, 'json_validate_failed');
+    const recovered = fakeClient(unfit(), reply(JSON.stringify(verdict)));
+    expect(await groqLlm(config, recovered.client).approve(input, signal())).toEqual(verdict);
+    expect(recovered.sent).toHaveLength(2);
+    const failed = fakeClient(unfit(), unfit());
+    expect((await groqLlm(config, failed.client).approve(input, signal())).approved).toBe(false);
+    expect(failed.sent).toHaveLength(2);
   });
 
   test('an approver API error is an error, not a rejection', async () => {
