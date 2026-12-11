@@ -179,3 +179,24 @@ the fix.
   separator characters in place of their escapes, the same mistake as with the Gemini provider.
 - Caught: the typecheck.
 - Fix: the characters replaced by their escapes.
+
+## 2026-12-11, PDF reading: columns read straight across the page
+
+- Wrong: columns were separated only when both sides looked like prose. A sidebar of short lines beside
+  a main column was read line by line across the page, mixing the two in one passage, so a job duty
+  could be offered as a skill.
+- Caught: by real use, with a two-column PDF. Neither the tests nor any review had found it; every
+  column test used two columns of prose. (The reviewer model did reject the bad answer.)
+- Fix: independent columns are now detected and read one at a time, with tests on made-up PDFs.
+- Also, while fixing it: the first version treated lines merely near each other as sharing a baseline,
+  and the new tests still failed. A later look found a quadratic loop and a backtracking pattern on
+  document text, replaced before commit.
+
+## 2026-12-11, Groq approver: a malformed review reported as "not found"
+
+- Wrong: output that failed Groq's strict JSON check counted as a rejection at once, and when the
+  redraft then said not found, the user was told nothing was in their documents although an answer had
+  been drafted.
+- Caught: by real use, not by tests or review.
+- Fix: that call is retried once, and a not-found redraft after a rejected answer is shown as
+  unreliable, with the closest passages.

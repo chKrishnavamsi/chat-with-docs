@@ -93,6 +93,8 @@ try {
     if (!wanted.followUp || !conversation) {
       conversation = ((await (await call('/api/conversations', { method: 'POST' })).json()) as ConversationDto).id;
     }
+    // For free tiers with a per-minute limit: EVAL_PAUSE_MS spaces the questions out.
+    await new Promise((resume) => setTimeout(resume, Number(process.env.EVAL_PAUSE_MS) || 0));
     const started = performance.now();
     const answer = await ask(conversation, wanted.question);
     const seconds = ((performance.now() - started) / 1000).toFixed(1);

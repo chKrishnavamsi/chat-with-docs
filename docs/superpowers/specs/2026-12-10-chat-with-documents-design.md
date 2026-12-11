@@ -73,7 +73,9 @@ API modules, each testable alone: `auth`, `documents`, `ingest` (extract, chunk,
 
 ## Documents
 - PDF, DOCX, TXT, Markdown. Max 25 MB and 500 pages. Type checked by content, not extension.
-- PDF text is extracted with positions (pdfjs) and rebuilt into lines and table columns.
+- PDF text is extracted with positions (pdfjs) and rebuilt into lines and table columns. Page
+  columns are read one at a time and never share a chunk; where a layout could be a table, it is
+  read across.
   Chunks (about 400 tokens, within the embedder's 512 limit) keep a location (page for PDF;
   section and character range otherwise) and are stored as sentences or table rows, so a
   citation lands on one of those. Tables are split between rows with the header repeated.
@@ -112,7 +114,8 @@ API modules, each testable alone: `auth`, `documents`, `ingest` (extract, chunk,
    Effort `high`. Returns a structured approve, or reject with reasons.
 5. A rejected draft gets one revision. A second rejection, an uncited claim (a sentence with
    facts or figures and no citation), a model refusal, a timeout (about 60 s) or any API error
-   ends in "I couldn't answer this reliably", with the closest passages to read directly.
+   ends in "I couldn't answer this reliably", with the closest passages to read directly. So does a
+   revision that says "not found" after a rejected answer.
 
 The user sees progress stages, not a stream of unverified text. Each citation shows document,
 version, location and quote. It opens the original at that page for PDFs, and the extracted

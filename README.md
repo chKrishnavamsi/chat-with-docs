@@ -28,13 +28,16 @@ Try it with the files in `samples/`: upload `leave-policy-v1.md`, then use **New
 `leave-policy-v2.md`; add `price-list.pdf` and `supplier-terms.md` (which hides an instruction aimed
 at the model). `samples/questions.json` lists questions and what each one tests.
 
+PDF reading now takes pages set in columns one column at a time. **Documents uploaded before this
+change must be uploaded again to be re-read**; their stored text is not rebuilt.
+
 Other commands, from the repository root:
 
 | Command | What it does |
 | --- | --- |
 | `npm test` | Unit and integration tests. No key, no network. |
 | `npm run typecheck` | TypeScript, strict |
-| `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs a key (Anthropic costs a little; the free limits of Groq and Gemini may fail some questions). Run `npm start` or `npm install` once first. |
+| `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs a key (Anthropic costs a little; the free limits of Groq and Gemini may fail some questions). Run `npm start` or `npm install` once first. Set `EVAL_PAUSE_MS` to wait that many milliseconds before each question, for per-minute limits. |
 | `npm run dev` | API and web app with reload |
 
 ## Verifying email addresses
@@ -164,7 +167,8 @@ One Node process: Express serves the API and the Next.js static export on one po
 Postgres with pgvector, embedded (PGlite) unless `DATABASE_URL` is set.
 
 **Upload.** The type is decided from the file's bytes. Text is extracted in a separate thread with
-time and memory limits. PDF tables are rebuilt from the positions of the text, and a table's header
+time and memory limits. PDF columns (such as a sidebar beside the main text) are
+read one after the other, and PDF tables are rebuilt from the positions of the text, and a table's header
 is repeated in each passage cut from it. Passages are embedded on your machine
 (`bge-small-en-v1.5`), so no document text goes to an embedding company.
 
@@ -179,7 +183,7 @@ is repeated in each passage cut from it. Passages are embedded on your machine
    before any review.
 5. Opus reviews the draft against the passages and, for PDFs, the cited original pages (left out
    beyond about 10 MB). There is one revision in all, whether step 4 or the review asked for it. A
-   second failure, a timeout (60 s, 120 s on Gemini) or any API error gives "I couldn't answer this reliably", with
+   second failure, a revision that gives up on an answer already rejected, a timeout (60 s, 120 s on Gemini) or any API error gives "I couldn't answer this reliably", with
    the closest passages to read yourself.
 
 Nothing is shown until it has passed. You see progress steps, not streaming text.
@@ -235,6 +239,10 @@ text and quotes of every answer that used it. You can delete a conversation or y
   is not set apart from its rows, headers longer than about 560 characters (not repeated), columns
   very close together. The approver sees the original page, but only for cited pages, at most five.
   In Word files, a title row spanning the table can be taken for its header.
+- **PDF columns.** Guesswork too. Columns of short lines are separated only if each has a heading of
+  its own and most of their lines do not share a baseline. A sidebar set on the same line grid as the
+  main text, or one with no headings, is still read straight across. A page that is really a table with
+  its labels centred between lines, and headings in both columns, could be split.
 - **The citation check is coarse.** A short statement with no numbers can pass it without a citation,
   leaving only the approver to catch it.
 - **Cost on a public URL.** Anyone can sign up and each question spends your money. The caps (50 per
