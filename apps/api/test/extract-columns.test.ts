@@ -251,3 +251,52 @@ describe('a full-width heading above independent columns', () => {
     expect(chunk(units).at(-1)!.charEnd).toBe(texts(units).join('').length);
   });
 });
+
+describe('a table whose labels and values never share a baseline is not split', () => {
+  const noSplit = async (pages: Line[][]) => {
+    const { units } = await extract(await pdf(pages), 'pdf', { maxPages: 5 });
+    expect(units.some((u) => u.column)).toBe(false);
+  };
+
+  test('labels a little lower than their values, one value in bold', async () => {
+    const page = (first: number): Line[] =>
+      Array.from({ length: 5 }, (_, r) => {
+        const y = 80 + r * 60;
+        const n = first + r;
+        const value = r === 1 ? ['VOID'] : [`Notice period of 3${n} days`, 'applies to this clause', 'in all regions'];
+        return [
+          ...[`Clause ${n}`, `section ${n}`].map((text, i) => ({ x: 60, y: y + 4 + i * 14, text, bold: true })),
+          ...value.map((text, i) => ({ x: 220, y: y + i * 14, text, bold: r === 1 })),
+        ];
+      }).flat();
+    await noSplit([page(1), page(6)]);
+  });
+
+  test('one-line labels with values starting one line lower', async () => {
+    const lines = Array.from({ length: 7 }, (_, r) => {
+      const y = 80 + r * 64;
+      return [
+        { x: 60, y, text: `Item ${r + 1}`, bold: true },
+        ...[0, 1, 2, 3].map((i) => ({
+          x: 220,
+          y: y + 12 + i * 12,
+          text: r === 2 && i === 0 ? 'Discontinued' : `price ${r}${i} dollars`,
+          bold: r === 2 && i === 0,
+        })),
+      ];
+    }).flat();
+    await noSplit([lines]);
+  });
+
+  test('a spec sheet with one bold value line and an empty cell', async () => {
+    const lines = Array.from({ length: 6 }, (_, r) => {
+      const y = 80 + r * 56;
+      const value = r === 1 ? [] : [`Rated for ${r} bar`, 'when installed', 'as directed'];
+      return [
+        ...[`Property ${r}`, 'of the pump'].map((text, i) => ({ x: 60, y: y + 5 + i * 15, text, bold: true })),
+        ...value.map((text, i) => ({ x: 220, y: y + i * 12, text, bold: r === 3 && i === 1 })),
+      ];
+    }).flat();
+    await noSplit([lines]);
+  });
+});

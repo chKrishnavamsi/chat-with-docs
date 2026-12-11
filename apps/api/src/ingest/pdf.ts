@@ -220,6 +220,29 @@ function wholeLines(lines: Line[], x: number): Set<Line> {
   return whole;
 }
 
+/** Where each block of one side begins: its first line, and each line set off from the one above. */
+function blockStarts(lines: Line[], side: (line: Line) => Seg[]): Line[] {
+  const own = lines.filter((l) => side(l).length);
+  const gaps = own.slice(1).map((l, i) => l.y - own[i]!.y);
+  const usual = median(gaps);
+  return own.filter((l, i) => !i || gaps[i - 1]! > usual * 1.3 || gaps[i - 1]! > side(l)[0]!.size * 3);
+}
+
+/** Whether the blocks either side of x repeatedly begin within about a line of each other. */
+function startTogether(lines: Line[], x: number): boolean {
+  const [fewer, more] = [blockStarts(lines, (l) => leftOf(l, x)), blockStarts(lines, (l) => rightOf(l, x))].sort(
+    (a, b) => a.length - b.length,
+  ) as [Line[], Line[]];
+  // Both lists run down the page, so one pass over each is enough.
+  let j = 0;
+  let together = 0;
+  for (const line of fewer) {
+    while (j < more.length && more[j]!.y < line.y - line.size * 1.5) j++;
+    if (j < more.length && more[j]!.y <= line.y + line.size * 1.5) together++;
+  }
+  return together >= 3 && together * 2 >= fewer.length;
+}
+
 /** Whether a string is set apart from the body of these strings by its size or typeface. */
 function emphasis(segs: Seg[]): (s: Seg) => boolean {
   const chars = new Map<string, number>();
@@ -263,8 +286,16 @@ function findColumns(lines: Line[]): { x: number; whole: Set<Line> } | null {
     const among = split.length ? lines.slice(lines.indexOf(split[0]!), lines.indexOf(split.at(-1)!) + 1) : [];
     const shared = among.filter((l) => !straddles(l, x) && sharesBaseline(l, x)).length;
     if ((shared >= 2 && shared * 5 > fewer) || (shared >= 3 && shared * 10 >= fewer)) continue;
-    const headed = (side: typeof leftOf) => split.some((l) => !sharesBaseline(l, x) && isHeading(side(l, x)));
-    if (headed(leftOf) && headed(rightOf)) best = { x, whole, crossing };
+    const headings = (side: typeof leftOf) => split.filter((l) => !sharesBaseline(l, x) && isHeading(side(l, x)));
+    const leftHeadings = headings(leftOf);
+    const rightHeadings = headings(rightOf);
+    if (!leftHeadings.length || !rightHeadings.length) continue;
+    // Labels and values of a table need not share a baseline. What gives them away is that again and
+    // again they start about a line apart. Headings that both stand clear of the other side outweigh it.
+    const clear = (found: Line[], other: typeof leftOf) =>
+      found.some((l) => among.every((m) => !other(m, x).length || Math.abs(m.y - l.y) > l.size * 1.5));
+    if (!(clear(leftHeadings, rightOf) && clear(rightHeadings, leftOf)) && startTogether(among, x)) continue;
+    best = { x, whole, crossing };
   }
   return best;
 }

@@ -212,3 +212,12 @@ the fix.
 - Caught: by review.
 - Fix: a few rows sharing a baseline, even far apart, now keep the page read across; capitals alone
   are no longer a heading; the heading is repeated in both columns. Tests on made-up PDFs.
+
+## 2026-12-11, PDF columns: tables still split when no baseline was shared
+
+- Wrong: the fix above relied on shared baselines. A table whose labels sit a few points, or one line,
+  above or below their values shares none, and any bold value then passed for a column heading, so the
+  table was still split.
+- Caught: by a second review.
+- Fix: when a heading does not stand clear of the other column and the two sides repeatedly start
+  about a line apart, the page is read across. Tables with no space between rows can still slip through.

@@ -243,8 +243,9 @@ text and quotes of every answer that used it. You can delete a conversation or y
   lines are separated only if each has a heading set apart by size or typeface (capitals alone do not
   count) and very few of their lines share a baseline. So a sidebar set on the same line grid as the
   main text, one with headings in plain capitals or none, or a long page where several lines happen to
-  line up, is still read across and can mix the two. A table whose cells never share a baseline, with
-  headings in both of its columns, could still be split into labels and values.
+  line up, is still read across and can mix the two. A table whose cells never share a baseline is
+  kept whole only if its rows are visibly spaced apart, or its bold text sits close to the other
+  column; otherwise it could still be split into labels and values.
 - **The citation check is coarse.** A short statement with no numbers can pass it without a citation,
   leaving only the approver to catch it.
 - **Cost on a public URL.** Anyone can sign up and each question spends your money. The caps (50 per
