@@ -30,6 +30,8 @@ describe('config', () => {
       answerTimeoutMs: 60_000,
       secureCookies: false,
       trustProxy: false,
+      smtp: null,
+      maxMailsPerDay: 200,
     });
   });
 

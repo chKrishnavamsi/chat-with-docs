@@ -37,6 +37,34 @@ Other commands, from the repository root:
 | `npm run eval` | Asks the sample questions against the real models and marks the answers. Needs a key (Anthropic costs a little; Gemini's free limits may fail some questions). Run `npm start` or `npm install` once first. |
 | `npm run dev` | API and web app with reload |
 
+## Verifying email addresses
+
+Out of the box, **addresses are not verified**: anyone can sign up with a made-up one, and start-up
+says so. To require a 6-digit code sent to the address, give the app an SMTP account in `.env` and
+restart:
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_USER=you@gmail.com
+SMTP_PASS=your-app-password
+```
+
+- **Gmail:** turn on 2-Step Verification, then create an app password at
+  https://myaccount.google.com/apppasswords and enter it without spaces. Never use your account
+  password. Gmail limits how much you may send a day.
+- **Any other SMTP provider** works. `SMTP_PORT` is 587 (STARTTLS, required) or 465 (TLS). If
+  `SMTP_USER` is not an email address, set `SMTP_FROM`. Nothing is ever sent without encryption.
+- A half-filled setup stops the start rather than leaving verification off.
+
+How it behaves: no account exists until the code is entered. A code lasts 10 minutes, allows 5 tries
+and works once; another can be asked for after 60 seconds. One address gets at most 5 mails an hour,
+and the app sends at most 200 a day (`MAX_MAILS_PER_DAY`). Signing up with an address that already has
+an account looks the same on screen, and its owner is mailed instead. Accounts made before you turned
+this on keep working and are not asked to verify.
+
+This is tested with a fake mailer and a local stand-in server; **no mail has been sent through a real
+provider**.
+
 ## Running on Gemini at no cost
 
 > **Privacy warning.** On Gemini's free tier, Google uses what you send (your questions, the passages
@@ -144,7 +172,7 @@ text and quotes of every answer that used it. You can delete a conversation or y
 
 - **OCR.** Scanned pages are listed as unreadable rather than guessed at.
 - **Sharing and teams.** Every sharing rule is a new way to leak a document.
-- **Email verification and password reset.** Both need an email provider and another secret.
+- **Password reset, and changing your address.** A forgotten password cannot be recovered.
 - **Streaming answers.** Text would appear before it had been checked.
 - **Other file types** (spreadsheets, slides, images). PDF and Word cover the stated need.
 - **A job queue.** One process handles files in turn; a restart resumes them.
@@ -168,7 +196,9 @@ text and quotes of every answer that used it. You can delete a conversation or y
   user and 500 in total per day) limit it, but someone can use up the day for everyone.
 - **One process.** The embedded database cannot be shared, so no second instance. Embedding runs on
   the main thread, so a very large upload makes the app sluggish. Rate limits are in memory.
-- **No email verification.** Accounts are free to make; only per-IP limits slow that down.
+- **Without SMTP, no email verification.** Accounts are free to make; only per-IP limits slow that down.
+  With it, accounts still cost only a mailbox, and someone can use up a day's mail allowance, or an
+  address's hourly one, so that others must wait.
 - **Delete is not instant everywhere.** Database pages and backups are reclaimed later. Your own
   questions stay until you delete the conversation. Superseded answers keep their quotes from the old
   version until you delete the document or the conversation.

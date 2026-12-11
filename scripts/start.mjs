@@ -67,7 +67,13 @@ async function start() {
   const warning = geminiWarning(process.env);
   if (warning) console.warn(warning);
 
-  await import(built('server.js'));
+  try {
+    await import(built('server.js'));
+  } catch (error) {
+    // A settings mistake needs its sentence, not a stack from the built files.
+    if (error.name !== 'ConfigError') throw error;
+    stop(error.message);
+  }
 }
 
 function npm(command, env, failure) {

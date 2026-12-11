@@ -1,13 +1,26 @@
 'use client';
 
-import { MIN_PASSWORD_LENGTH } from '@cwyd/shared';
+import { MIN_PASSWORD_LENGTH, type PendingSignupDto, type UserDto } from '@cwyd/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../lib/api';
+import { loadPending, savePending, type Pending } from '../lib/pending';
+import { VerifyForm } from './VerifyForm';
 
 export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
   const signUp = mode === 'sign-up';
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+
+  const keep = (next: Pending | null) => {
+    savePending(window.sessionStorage, next);
+    setPending(next);
+  };
+
+  // After a reload, go back to the code step. Not during the first render: the static page has none.
+  useEffect(() => {
+    if (signUp) setPending(loadPending(window.sessionStorage));
+  }, [signUp]);
 
   // Already signed in: there is nothing to do here.
   useEffect(() => {
@@ -23,16 +36,25 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
     setBusy(true);
     setError('');
     try {
-      await api(signUp ? '/api/auth/signup' : '/api/auth/login', 'POST', {
-        email: form.get('email'),
+      const email = String(form.get('email')).trim();
+      const result = await api<UserDto | PendingSignupDto>(signUp ? '/api/auth/signup' : '/api/auth/login', 'POST', {
+        email,
         password: form.get('password'),
       });
-      window.location.replace('/');
+      // The server verifies addresses: there is no account until the mailed code is entered.
+      if ('pending' in result) {
+        keep({ pending: result.pending, email, resendAt: Date.now() + result.resendAfter * 1000 });
+        setBusy(false);
+      } else {
+        window.location.replace('/');
+      }
     } catch (failure) {
       setError((failure as Error).message);
       setBusy(false);
     }
   }
+
+  if (pending) return <VerifyForm signup={pending} onChange={keep} />;
 
   return (
     // post, so that a submit before the script has loaded never puts the password in the address.

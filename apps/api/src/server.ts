@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
+import { purgePending } from './auth/verify.js';
 import { config } from './config.js';
 import { createDb } from './db/db.js';
 import { localEmbedder } from './ingest/embedder.js';
@@ -17,6 +18,13 @@ const embedder = localEmbedder(path.join(config.dataDir, 'models'));
 const worker = createWorker({ db, config, embedder });
 // Documents a previous run left half processed.
 await worker.resume();
+await purgePending(db);
+if (!config.smtp) {
+  console.warn(
+    'Email addresses are not verified: anyone can sign up with any address. ' +
+      'Set SMTP_HOST, SMTP_USER and SMTP_PASS in .env to require an emailed code.',
+  );
+}
 
 const key = config.llmProvider === 'gemini' ? config.geminiApiKey : config.anthropicApiKey;
 if (!key) {

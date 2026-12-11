@@ -20,6 +20,35 @@ function llmProvider(env: NodeJS.ProcessEnv): 'anthropic' | 'gemini' | null {
   return env.GEMINI_API_KEY ? 'gemini' : null;
 }
 
+const SMTP_SETTINGS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM'];
+
+class ConfigError extends Error {
+  override name = 'ConfigError';
+}
+
+/**
+ * Null when no SMTP setting is filled in, which leaves email verification off. A half-filled setup
+ * is an error, never a quiet "off". The messages name settings and never their values.
+ */
+function smtpSettings(env: NodeJS.ProcessEnv, port: number) {
+  if (!SMTP_SETTINGS.some((name) => env[name])) return null;
+  const missing = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'].filter((name) => !env[name]);
+  if (missing.length) {
+    throw new ConfigError(
+      `Email verification is only partly set up: ${missing.join(', ')} missing. ` +
+        'Fill them in, or empty every SMTP_ setting to run without verification.',
+    );
+  }
+  const from = env.SMTP_FROM || env.SMTP_USER!;
+  if (!from.includes('@')) throw new ConfigError('SMTP_FROM must be set to an email address, because SMTP_USER is not one.');
+  return { host: env.SMTP_HOST!, port, user: env.SMTP_USER!, pass: env.SMTP_PASS!, from };
+}
+
+/** The environment without any SMTP setting, for scripts that sign up their own account. */
+export function withoutSmtp(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SMTP_SETTINGS.includes(name)));
+}
+
 /** Reads settings from the environment. Load .env with node's --env-file-if-exists flag. */
 export function loadConfig(env: NodeJS.ProcessEnv) {
   const positive = (name: string, fallback: number): number => {
@@ -52,6 +81,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     maxQuestionsGlobalDay: positive('MAX_QUESTIONS_GLOBAL_DAY', 500),
     // Gemini's free tier took up to 52 s on the sample questions, so it gets longer.
     answerTimeoutMs: positive('ANSWER_TIMEOUT_MS', llmProvider(env) === 'gemini' ? 120_000 : 60_000),
+    smtp: smtpSettings(env, positive('SMTP_PORT', 587)),
+    maxMailsPerDay: positive('MAX_MAILS_PER_DAY', 200),
     trustProxy: trustProxy(env.TRUST_PROXY),
     secureCookies: env.SECURE_COOKIES ? env.SECURE_COOKIES === 'true' : env.NODE_ENV === 'production',
   };

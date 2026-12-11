@@ -4,23 +4,17 @@ import { Router, type CookieOptions, type Response } from 'express';
 import type { Config } from '../config.js';
 import type { Db } from '../db/db.js';
 import { rateLimit } from './limits.js';
+import type { Mailer } from './mailer.js';
 import { hashToken, HttpError, requireUser, SESSION_COOKIE, SESSION_DAYS, sessionToken } from './middleware.js';
+import { parse } from './parse.js';
 import { hashPassword, verifyPassword } from './passwords.js';
+import { verification } from './verify.js';
 
 const MINUTE = 60_000;
 
-type Schema<T> = {
-  safeParse(input: unknown): { success: true; data: T } | { success: false; error: { issues: { message: string }[] } };
-};
-
-function parse<T>(schema: Schema<T>, body: unknown): T {
-  const result = schema.safeParse(body ?? {});
-  if (!result.success) throw new HttpError(400, 'invalid_input', result.error.issues[0]!.message);
-  return result.data;
-}
-
 // Passwords are hashed and checked outside transactions: scrypt is slow and PGlite has one connection.
-export function authRouter(db: Db, config: Config): Router {
+/** With a mailer, sign-up needs the code that is mailed; without one the account is made at once. */
+export function authRouter(db: Db, config: Config, mailer?: Mailer): Router {
   const router = Router();
   const signedIn = requireUser(db);
   const cookie: CookieOptions = { httpOnly: true, sameSite: 'lax', secure: config.secureCookies, path: '/' };
@@ -50,9 +44,13 @@ export function authRouter(db: Db, config: Config): Router {
     res.cookie(SESSION_COOKIE, token, { ...cookie, maxAge: SESSION_DAYS * 24 * 60 * MINUTE });
   }
 
+  const verify = mailer && verification(db, config, mailer, startSession);
+  if (verify) router.use(verify.router);
+
   router.post('/signup', signupLimit, async (req, res) => {
     const { email, password } = parse(signupSchema, req.body);
     const hash = await hashPassword(password);
+    if (verify) return void res.status(202).json(await verify.begin(res, email, hash));
     const created = await db.asSystem((q) =>
       q.query<UserDto>(
         'INSERT INTO users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING id, email',
@@ -99,7 +97,10 @@ export function authRouter(db: Db, config: Config): Router {
       throw new HttpError(403, 'wrong_password', 'That password is not correct.');
     }
     // Everything the user owns hangs off this row with ON DELETE CASCADE.
-    await db.asSystem((q) => q.query('DELETE FROM users WHERE id = $1', [req.userId]));
+    await db.asSystem(async (q) => {
+      await q.query('DELETE FROM pending_signups WHERE email = (SELECT email FROM users WHERE id = $1)', [req.userId]);
+      await q.query('DELETE FROM users WHERE id = $1', [req.userId]);
+    });
     res.clearCookie(SESSION_COOKIE, cookie).status(204).end();
   });
 

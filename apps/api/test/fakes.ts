@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Mail } from '../src/auth/mailer.js';
 import type { Embedder } from '../src/ingest/embedder.js';
 import type { Draft, Llm, Verdict } from '../src/llm/types.js';
 
@@ -65,3 +66,26 @@ export function fakeLlm(script: {
 /** A promise that settles only when the signal aborts, like a model call that honours it. */
 export const untilAborted = (signal: AbortSignal) =>
   new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+
+/** Keeps what would have been mailed. Set `failing` to make sends fail the way SMTP errors do. */
+export function fakeMailer() {
+  const sent: Mail[] = [];
+  const mailer = {
+    sent,
+    failing: false,
+    async send(mail: Mail) {
+      if (mailer.failing) {
+        throw Object.assign(new Error(`535 rejected ${mail.to} ${mail.text}`), { code: 'EAUTH', responseCode: 535 });
+      }
+      sent.push(mail);
+    },
+  };
+  return mailer;
+}
+
+/** The six-digit code in a mail. */
+export const codeIn = (mail: Mail | undefined): string => {
+  const found = /\b\d{6}\b/.exec(mail?.text ?? '');
+  if (!found) throw new Error('no code in the mail');
+  return found[0];
+};

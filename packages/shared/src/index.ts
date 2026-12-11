@@ -15,6 +15,26 @@ export const signupSchema = z.object({
 export const loginSchema = z.object({ email, password });
 export const deleteAccountSchema = z.object({ password });
 
+// With email verification on, sign-up answers with this instead of a user.
+export type PendingSignupDto = {
+  /** Proves this browser started the sign-up; sent back with the code. */
+  pending: string;
+  /** Seconds until another code may be asked for. */
+  resendAfter: number;
+};
+const START_AGAIN = 'Start the sign-up again.';
+const pending = z.string({ error: START_AGAIN }).min(1, START_AGAIN).max(100, START_AGAIN);
+const ENTER_CODE = 'Enter the 6-digit code.';
+export const resendSchema = z.object({ pending });
+export const verifySchema = z.object({
+  pending,
+  code: z
+    .string({ error: ENTER_CODE })
+    .max(20, ENTER_CODE)
+    .transform((value) => value.replace(/\s/g, ''))
+    .pipe(z.string().regex(/^\d{6}$/, ENTER_CODE)),
+});
+
 export type UserDto = {
   id: string;
   email: string;

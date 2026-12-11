@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConversationDto, DocumentDto, MessageDto } from '@cwyd/shared';
 import { createApp } from '../apps/api/src/app.js';
-import { loadConfig } from '../apps/api/src/config.js';
+import { loadConfig, withoutSmtp } from '../apps/api/src/config.js';
 import { createDb } from '../apps/api/src/db/db.js';
 import { localEmbedder } from '../apps/api/src/ingest/embedder.js';
 import { createWorker } from '../apps/api/src/ingest/worker.js';
@@ -19,7 +19,8 @@ import { grade, type EvalFile } from './grade.js';
 
 const envFile = fileURLToPath(new URL('../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
-const config = loadConfig(process.env);
+// It signs up a made-up address, so no mail setting from .env may apply.
+const config = loadConfig(withoutSmtp(process.env));
 if (!(config.llmProvider === 'gemini' ? config.geminiApiKey : config.anthropicApiKey)) {
   const name = config.llmProvider === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY or GEMINI_API_KEY';
   console.error(

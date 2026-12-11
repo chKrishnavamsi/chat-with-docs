@@ -59,6 +59,18 @@ API modules, each testable alone: `auth`, `documents`, `ingest` (extract, chunk,
   costs money.
 - No response or retrieval cache shared between users.
 
+## Email verification (added 2026-12-11, at the user's request)
+- On when `SMTP_HOST` is set (with `SMTP_USER`, `SMTP_PASS`; `SMTP_PORT` 587 with STARTTLS required, or
+  465 for TLS; `SMTP_FROM` defaults to the user). Off otherwise, said in one line at start, so that
+  the app still runs with one command. A half-filled setup stops the start.
+- Sign-up makes a pending record, not an account or a session. The browser gets a random token; the
+  account is created only from that token plus the 6-digit code mailed to the address. Each sign-up is
+  separate, so a second one cannot change the password behind another's code.
+- The code lasts 10 minutes, dies after 5 wrong tries, works once, and is stored as an HMAC keyed with
+  the token. Resend after 60 s. Limits: sends per client and per address, tries per client and per
+  address, and mails per day in total.
+- An address that already has an account gets the same response; its owner is mailed instead.
+
 ## Documents
 - PDF, DOCX, TXT, Markdown. Max 25 MB and 500 pages. Type checked by content, not extension.
 - PDF text is extracted with positions (pdfjs) and rebuilt into lines and table columns.
@@ -139,7 +151,7 @@ chat with citations, and a source viewer. Usable on a phone.
 - A browser walkthrough of the whole flow before submission.
 
 ## Not building (v1)
-OCR, sharing or teams, email verification and password reset, streaming, other file types,
+OCR, sharing or teams, password reset, streaming, other file types,
 a job queue service, billing. Each gets its reason in the README.
 
 ## Build workflow

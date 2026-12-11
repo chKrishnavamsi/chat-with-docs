@@ -16,6 +16,24 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
 
+-- Sign-ups waiting for their emailed code. The key is a hash of the token the browser holds.
+CREATE TABLE IF NOT EXISTS pending_signups (
+  token_hash text PRIMARY KEY,
+  email text NOT NULL,
+  password_hash text NOT NULL,
+  code_hash text NOT NULL, -- HMAC of the code, keyed with the token, which is not stored
+  attempts int NOT NULL DEFAULT 0,
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending_signups_email_idx ON pending_signups (email);
+
+-- Verification mails sent on a day, by everyone.
+CREATE TABLE IF NOT EXISTS mail_daily (
+  day date PRIMARY KEY,
+  sent int NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS usage_daily (
   user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   day date NOT NULL,
@@ -103,7 +121,7 @@ CREATE INDEX IF NOT EXISTS messages_user_idx ON messages (user_id);
 
 -- Privileges: user data only.
 GRANT USAGE ON SCHEMA public TO __APP_ROLE__;
-REVOKE ALL ON users, sessions, usage_daily, usage_global FROM __APP_ROLE__;
+REVOKE ALL ON users, sessions, usage_daily, usage_global, pending_signups, mail_daily FROM __APP_ROLE__;
 GRANT SELECT, INSERT, UPDATE, DELETE ON documents, chunks, conversations, messages TO __APP_ROLE__;
 
 -- Row-level security. app_rows limits the app role to its own rows; owner_rows lets the
@@ -166,3 +184,13 @@ ALTER TABLE usage_global ENABLE ROW LEVEL SECURITY;
 ALTER TABLE usage_global FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS owner_rows ON usage_global;
 CREATE POLICY owner_rows ON usage_global TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE pending_signups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pending_signups FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS owner_rows ON pending_signups;
+CREATE POLICY owner_rows ON pending_signups TO CURRENT_USER USING (true) WITH CHECK (true);
+
+ALTER TABLE mail_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mail_daily FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS owner_rows ON mail_daily;
+CREATE POLICY owner_rows ON mail_daily TO CURRENT_USER USING (true) WITH CHECK (true);
