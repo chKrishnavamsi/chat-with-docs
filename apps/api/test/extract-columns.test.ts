@@ -300,3 +300,29 @@ describe('a table whose labels and values never share a baseline is not split', 
     await noSplit([lines]);
   });
 });
+
+describe('a catalogue with category rows in its label column is not split', () => {
+  test.each([
+    ['item names a few points below the first line of the description', 5, 6],
+    ['values starting one line below their label', 14, 4],
+  ])('%s', async (_, below, length) => {
+    let y = 80;
+    const lines: Line[] = ['Hardware', 'Software'].flatMap((category, c) => {
+      const heading: Line = { x: 60, y, text: category, size: 13, bold: true };
+      y += 40;
+      const items = [0, 1, 2].flatMap((n) => {
+        const top = y;
+        y += Math.max(length * 12 + 20, 90);
+        return [
+          ...[`Item ${c}${n}`, 'model nine'].map((text, i) => ({ x: 60, y: top + below + i * 12, text, bold: true })),
+          ...Array.from({ length }, (_, i) => {
+            const last = n === 2 && i === length - 1;
+            return { x: 220, y: top + i * 12, text: last ? 'Discontinued' : `detail ${c}${n}${i} of it`, bold: last };
+          }),
+        ];
+      });
+      return [heading, ...items];
+    });
+    expect((await read(lines)).some((u) => u.column)).toBe(false);
+  });
+});

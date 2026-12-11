@@ -221,3 +221,11 @@ the fix.
 - Caught: by a second review.
 - Fix: when a heading does not stand clear of the other column and the two sides repeatedly start
   about a line apart, the page is read across. Tables with no space between rows can still slip through.
+
+## 2026-12-11, column splitting: three rounds to stop it splitting tables
+
+- Wrong: the first versions of the column splitter could separate a table's labels from its values
+  (wrapped cells, then bold values, then category rows), which pairs values with the wrong labels.
+- Caught: Opus review, with synthetic PDFs. The builder's own tests had passed each time.
+- Fix: sides that repeatedly start about a line apart are always read across. Some sidebars are now
+  read straight across instead, which is the safer mistake.

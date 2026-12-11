@@ -291,10 +291,8 @@ function findColumns(lines: Line[]): { x: number; whole: Set<Line> } | null {
     const rightHeadings = headings(rightOf);
     if (!leftHeadings.length || !rightHeadings.length) continue;
     // Labels and values of a table need not share a baseline. What gives them away is that again and
-    // again they start about a line apart. Headings that both stand clear of the other side outweigh it.
-    const clear = (found: Line[], other: typeof leftOf) =>
-      found.some((l) => among.every((m) => !other(m, x).length || Math.abs(m.y - l.y) > l.size * 1.5));
-    if (!(clear(leftHeadings, rightOf) && clear(rightHeadings, leftOf)) && startTogether(among, x)) continue;
+    // again they start about a line apart.
+    if (startTogether(among, x)) continue;
     best = { x, whole, crossing };
   }
   return best;
