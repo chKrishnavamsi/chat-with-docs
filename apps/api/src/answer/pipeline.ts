@@ -25,6 +25,8 @@ export type Outcome = {
 export type Notice = { text: string; documentIds: string[] };
 
 export const NOT_FOUND_TEXT = "I couldn't find this in your documents.";
+// The file is not named: a saved answer must not keep the name of a file that is deleted later.
+export const NOT_IN_FILE_TEXT = "I couldn't find this in the file you chose.";
 const UNRELIABLE_TEXT = "I couldn't answer this reliably.";
 const MAX_PASSAGES = 3;
 /** One draft and at most one revision. */
@@ -97,11 +99,13 @@ function precheck(draft: Extract<Draft, { kind: 'answer' }>): string | null {
   return null;
 }
 
-/** Files the answer could not search, named for the user. */
-async function notSearched(db: Db, userId: string): Promise<Notice | null> {
+/** Files the answer could not search, named for the user. With one file chosen, only that one counts. */
+async function notSearched(db: Db, userId: string, documentId?: string): Promise<Notice | null> {
   const found = await db.asUser(userId, (q) =>
     q.query<{ id: string; name: string; status: string }>(
-      `SELECT id, name, status FROM documents WHERE status <> 'ready' ORDER BY created_at, id`,
+      `SELECT id, name, status FROM documents WHERE status <> 'ready' AND ($1::uuid IS NULL OR id = $1::uuid)
+       ORDER BY created_at, id`,
+      [documentId ?? null],
     ),
   );
   if (!found.rows.length) return null;
@@ -114,7 +118,7 @@ async function notSearched(db: Db, userId: string): Promise<Notice | null> {
 
 export async function runPipeline(
   { db, embedder, llm, config }: PipelineDeps,
-  input: { userId: string; question: string; history: HistoryPair[] },
+  input: { userId: string; question: string; history: HistoryPair[]; documentId?: string },
   opts: { signal?: AbortSignal; onStage?: (stage: Stage) => void } = {},
 ): Promise<Outcome> {
   const controller = new AbortController();
@@ -137,14 +141,15 @@ export async function runPipeline(
   let sources: Source[] = [];
   let lastDraft: Draft | null = null;
   try {
-    notice = await guard(notSearched(db, input.userId));
+    notice = await guard(notSearched(db, input.userId, input.documentId));
+    const notFoundText = input.documentId ? NOT_IN_FILE_TEXT : NOT_FOUND_TEXT;
     // Only a follow-up needs rewriting; the drafter then sees the standalone question.
     const question = input.history.length
       ? await guard(llm.rewrite(input.history, input.question, signal))
       : input.question;
     stage('searching');
-    sources = await guard(search(db, embedder, input.userId, question));
-    if (!sources.length) return { status: 'not_found', content: NOT_FOUND_TEXT, citations: [], passages: [], sources, notice };
+    sources = await guard(search(db, embedder, input.userId, question, { documentId: input.documentId }));
+    if (!sources.length) return { status: 'not_found', content: notFoundText, citations: [], passages: [], sources, notice };
 
     let feedback: string | null = null;
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -153,7 +158,7 @@ export async function runPipeline(
       if (draft.kind === 'not_found') {
         // An answer was drafted and rejected, so "not found" would be untrue: it is unreliable.
         if (lastDraft) break;
-        return { status: 'not_found', content: NOT_FOUND_TEXT, citations: [], passages: [], sources, notice };
+        return { status: 'not_found', content: notFoundText, citations: [], passages: [], sources, notice };
       }
       if (draft.kind === 'refused') {
         feedback =

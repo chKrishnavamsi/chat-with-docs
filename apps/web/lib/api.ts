@@ -82,12 +82,17 @@ export function uploadVersion(documentId: string, file: File, sleep: Sleep = wai
   return upload(`/api/documents/${documentId}/versions`, form, sleep);
 }
 
-/** Asks a question, reporting progress, and resolves with the saved answer. */
-export async function askQuestion(conversationId: string, question: string, onStage: (stage: Stage) => void): Promise<MessageDto> {
+/** Asks a question, reporting progress, and resolves with the saved answer. An empty documentId means all files. */
+export async function askQuestion(
+  conversationId: string,
+  question: string,
+  onStage: (stage: Stage) => void,
+  documentId = '',
+): Promise<MessageDto> {
   const response = await send(`/api/conversations/${conversationId}/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, documentId: documentId || undefined }),
   });
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   const push = sseParser();

@@ -53,6 +53,15 @@ describe('ask', () => {
     expect(stages).toEqual(['searching']);
   });
 
+  test('sends the chosen file only when there is one', async () => {
+    const done = () => stream('event: done\ndata: {"id":"m1"}\n\n');
+    const mock = respond(done(), done());
+    await askQuestion('c1', 'q', () => {}, 'd1');
+    await askQuestion('c1', 'q', () => {}, '');
+    const bodies = mock.mock.calls.map((call) => JSON.parse((call as unknown as [string, RequestInit])[1].body as string));
+    expect(bodies).toEqual([{ question: 'q', documentId: 'd1' }, { question: 'q' }]);
+  });
+
   test('an error event rejects with its message', async () => {
     respond(stream('event: error\ndata: {"code":"answer_failed","message":"Could not be saved."}\n\n'));
     await expect(askQuestion('c1', 'q', () => {})).rejects.toMatchObject({ code: 'answer_failed' });

@@ -32,26 +32,27 @@ async function signUp(email: string): Promise<User> {
   return { id: res.body.id, cookie };
 }
 
-async function addDocument(userId: string, text: string) {
+async function addDocument(userId: string, text: string, status = 'ready') {
   const [vector] = await embedder.embed([text]);
-  await db.asUser(userId, async (q) => {
+  return db.asUser(userId, async (q) => {
     const doc = await q.query<{ id: string }>(
-      `INSERT INTO documents (user_id, name, kind, file, size, status) VALUES ($1, 'policy.txt', 'txt', ''::bytea, 0, 'ready') RETURNING id`,
-      [userId],
+      `INSERT INTO documents (user_id, name, kind, file, size, status) VALUES ($1, 'policy.txt', 'txt', ''::bytea, 0, $2) RETURNING id`,
+      [userId, status],
     );
     await q.query(
       `INSERT INTO chunks (document_id, user_id, ordinal, char_start, char_end, blocks, text, embedding)
        VALUES ($1, $2, 0, 0, $3, $4::jsonb, $5, $6::vector)`,
       [doc.rows[0]!.id, userId, text.length, JSON.stringify([text]), text, JSON.stringify(vector)],
     );
+    return doc.rows[0]!.id;
   });
 }
 
 const newConversation = async (user: User) =>
   (await request(app).post('/api/conversations').set('Cookie', user.cookie).send({})).body.id as string;
 
-const ask = (user: User, conversation: string, question: unknown) =>
-  request(app).post(`/api/conversations/${conversation}/ask`).set('Cookie', user.cookie).send({ question });
+const ask = (user: User, conversation: string, question: unknown, documentId?: unknown) =>
+  request(app).post(`/api/conversations/${conversation}/ask`).set('Cookie', user.cookie).send({ question, documentId });
 
 /** Splits a text/event-stream body into its events. */
 function events(body: string): { event: string; data: any }[] {
@@ -163,6 +164,62 @@ describe('conversations', () => {
     expect(await count('SELECT count(*)::int AS n FROM messages')).toBe(0);
     expect(await count('SELECT count(*)::int AS n FROM conversations')).toBe(0);
     expect(await count('SELECT coalesce(sum(questions), 0)::int AS n FROM usage_global')).toBe(1);
+  });
+});
+
+describe('asking about one file', () => {
+  test('only that file reaches the model, and other files are not mentioned', async () => {
+    await addDocument(alice.id, 'Refunds are accepted within 30 days.');
+    const chosen = await addDocument(alice.id, 'Refunds are accepted within 60 days.');
+    await addDocument(alice.id, 'Still being read.', 'processing');
+    const id = await newConversation(alice);
+    const done = events((await ask(alice, id, 'refunds?', chosen)).text).at(-1)!.data as MessageDto;
+    expect(fake.calls.draft[0]!.sources.map((s) => s.documentId)).toEqual([chosen]);
+    expect(done).toMatchObject({ status: 'answered', notice: null });
+  });
+
+  test('not found says it only looked in the chosen file', async () => {
+    start({ drafts: [{ kind: 'not_found' }] });
+    const chosen = await addDocument(alice.id, 'Refunds are accepted within 30 days.');
+    const id = await newConversation(alice);
+    const done = events((await ask(alice, id, 'who is the CEO?', chosen)).text).at(-1)!.data as MessageDto;
+    expect(done).toMatchObject({ status: 'not_found', content: "I couldn't find this in the file you chose." });
+  });
+
+  test.each([
+    ['replaced', `UPDATE documents SET version = version + 1, status = 'processing' WHERE id = $1`],
+    ['deleted', 'DELETE FROM documents WHERE id = $1'],
+  ])('a chosen file that is %s while the question runs is not reported as "not found"', async (_what, change) => {
+    const chosen = await addDocument(alice.id, 'Refunds are accepted within 30 days.');
+    // The change lands after the question is accepted and before the file is searched.
+    const changing = {
+      ...embedder,
+      embedQuery: async (text: string) => {
+        await db.asUser(alice.id, async (q) => {
+          await q.query('DELETE FROM chunks WHERE document_id = $1', [chosen]);
+          await q.query(change, [chosen]);
+        });
+        return embedder.embedQuery(text);
+      },
+    };
+    app = createApp({ db, config: loadConfig({}), embedder: changing, llm: fake.llm });
+    const id = await newConversation(alice);
+    const done = events((await ask(alice, id, 'refunds?', chosen)).text).at(-1)!.data as MessageDto;
+    expect(done.status).toBe('unreliable');
+    expect(done.content).toContain('changed or deleted');
+  });
+
+  test('a file that is not yours, not there or not ready is refused before any cost', async () => {
+    const theirs = await addDocument(bob.id, 'Bob only.');
+    const reading = await addDocument(alice.id, 'Still being read.', 'processing');
+    const id = await newConversation(alice);
+    expect((await ask(alice, id, 'q', theirs)).status).toBe(404);
+    expect((await ask(alice, id, 'q', '00000000-0000-0000-0000-000000000000')).status).toBe(404);
+    expect((await ask(alice, id, 'q', reading)).body.error.code).toBe('document_not_ready');
+    expect((await ask(alice, id, 'q', 'nonsense')).status).toBe(400);
+    expect(fake.calls.draft).toEqual([]);
+    expect(await count('SELECT count(*)::int AS n FROM usage_daily')).toBe(0);
+    expect(await count('SELECT count(*)::int AS n FROM messages')).toBe(0);
   });
 });
 

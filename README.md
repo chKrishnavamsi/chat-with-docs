@@ -179,7 +179,9 @@ is repeated in each passage cut from it. Passages are embedded on your machine
 
 1. A follow-up is rewritten into a standalone question (Haiku).
 2. Retrieval combines meaning (vectors), words (full text) and exact identifiers, within your own
-   current documents, and brings at most 12 passages.
+   current documents, and brings at most 12 passages. **Search in**, above the question box, limits it
+   to one file, so only that file's passages are searched. A follow-up is still read together with earlier answers in the same
+   conversation, which may quote other files.
 3. Sonnet drafts an answer from those passages using Anthropic's citations, so each quote is text
    from your file, not the model's copy of it.
 4. A statement with a number, or a long one, with no citation sends the draft back for revision

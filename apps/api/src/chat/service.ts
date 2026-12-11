@@ -82,6 +82,14 @@ async function assertConversation(q: Queryable, conversationId: string): Promise
   if (!found.rows.length) throw notFound();
 }
 
+async function assertDocument(q: Queryable, documentId: string): Promise<void> {
+  const found = await q.query<{ status: string }>('SELECT status FROM documents WHERE id = $1', [documentId]);
+  if (!found.rows.length) throw new HttpError(404, 'not_found', 'That file was not found. Choose another.');
+  if (found.rows[0]!.status !== 'ready') {
+    throw new HttpError(409, 'document_not_ready', 'That file is not ready to be searched. Choose another or wait.');
+  }
+}
+
 export function listMessages(db: Db, userId: string, conversationId: string): Promise<MessageDto[]> {
   return db.asUser(userId, async (q) => {
     await assertConversation(q, conversationId);
@@ -143,18 +151,22 @@ async function history(q: Queryable, conversationId: string): Promise<HistoryPai
 }
 
 /**
- * Everything before any model call: the conversation exists, the question is within the caps, and
- * it is saved. Returns the history for the rewrite.
+ * Everything before any model call: the conversation and any chosen file exist, the question is within
+ * the caps, and it is saved. Returns the history for the rewrite.
  */
 export async function prepareQuestion(
   deps: Pick<ChatDeps, 'db' | 'config'>,
   userId: string,
   conversationId: string,
   question: string,
+  documentId?: string,
 ): Promise<HistoryPair[]> {
   const { db, config } = deps;
-  // First, so that another user's conversation id costs nothing.
-  await db.asUser(userId, (q) => assertConversation(q, conversationId));
+  // First, so that another user's conversation or file id costs nothing.
+  await db.asUser(userId, async (q) => {
+    await assertConversation(q, conversationId);
+    if (documentId) await assertDocument(q, documentId);
+  });
   await reserveQuestion(db, config, userId);
   return db.asUser(userId, async (q) => {
     await assertConversation(q, conversationId);
@@ -171,16 +183,35 @@ export async function prepareQuestion(
   });
 }
 
+/** The one file a question was limited to, at the version that was ready when answering began. */
+type Scope = { documentId: string; version: number };
+
+/** Version 0, which no document has, when the file is no longer ready: it was not searched. */
+async function readScope(db: Db, userId: string, documentId: string): Promise<Scope> {
+  const found = await db.asUser(userId, (q) =>
+    q.query<{ version: number }>(`SELECT version FROM documents WHERE id = $1 AND status = 'ready'`, [documentId]),
+  );
+  return { documentId, version: found.rows[0]?.version ?? 0 };
+}
+
 /**
  * Saves an answer. In the same transaction every document it used must still exist at the same
  * version, locked so that a delete waits for this to commit and then redacts it. Otherwise nothing
- * taken from them is saved. A notice is saved only while every file it names still exists.
+ * taken from them is saved. The same holds for a chosen file even when nothing was taken from it, so
+ * that "not found" is never said about a file that changed. A notice is saved only while every file it names still exists.
  */
-export function saveAnswer(db: Db, userId: string, conversationId: string, outcome: Outcome): Promise<MessageDto> {
-  const used = new Map(outcome.sources.map((s) => [s.documentId, s.version]));
+export function saveAnswer(
+  db: Db,
+  userId: string,
+  conversationId: string,
+  outcome: Outcome,
+  scope?: Scope,
+): Promise<MessageDto> {
+  const needed = new Map(outcome.sources.map((s) => [s.documentId, s.version]));
+  if (scope) needed.set(scope.documentId, scope.version);
   return db.asUser(userId, async (q) => {
     const named = outcome.notice?.documentIds ?? [];
-    const wanted = [...new Set([...used.keys(), ...named])];
+    const wanted = [...new Set([...needed.keys(), ...named])];
     const found = wanted.length
       ? await q.query<{ id: string; version: number }>(
           `SELECT id, version FROM documents
@@ -191,7 +222,7 @@ export function saveAnswer(db: Db, userId: string, conversationId: string, outco
     const current = new Map(found.rows.map((r) => [r.id, r.version]));
     const notice = named.every((id) => current.has(id)) ? outcome.notice : null;
     let saved = outcome;
-    if ([...used].some(([id, version]) => current.get(id) !== version)) {
+    if ([...needed].some(([id, version]) => current.get(id) !== version)) {
       saved = unreliable('A document it used was changed or deleted while it was being prepared. Please ask again.', [], [], notice);
     }
     const sources = [...new Map(saved.sources.map((s) => [s.documentId, { documentId: s.documentId, version: s.version }])).values()];
@@ -214,7 +245,7 @@ export function saveAnswer(db: Db, userId: string, conversationId: string, outco
   });
 }
 
-export type AskOptions = { signal?: AbortSignal; onStage?: (stage: Stage) => void };
+export type AskOptions = { signal?: AbortSignal; onStage?: (stage: Stage) => void; documentId?: string };
 
 /** Answers a question that prepareQuestion has accepted, and saves the answer. */
 export async function answerQuestion(
@@ -226,8 +257,9 @@ export async function answerQuestion(
   opts: AskOptions = {},
 ): Promise<MessageDto> {
   // No transaction is open here: model calls take seconds and the database may have one connection.
-  const outcome = await runPipeline(deps, { userId, question, history: earlier }, opts);
-  return saveAnswer(deps.db, userId, conversationId, outcome);
+  const scope = opts.documentId ? await readScope(deps.db, userId, opts.documentId) : undefined;
+  const outcome = await runPipeline(deps, { userId, question, history: earlier, documentId: opts.documentId }, opts);
+  return saveAnswer(deps.db, userId, conversationId, outcome, scope);
 }
 
 export async function ask(
@@ -237,6 +269,6 @@ export async function ask(
   question: string,
   opts: AskOptions = {},
 ): Promise<MessageDto> {
-  const earlier = await prepareQuestion(deps, userId, conversationId, question);
+  const earlier = await prepareQuestion(deps, userId, conversationId, question, opts.documentId);
   return answerQuestion(deps, userId, conversationId, question, earlier, opts);
 }

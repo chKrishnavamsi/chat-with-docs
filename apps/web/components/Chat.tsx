@@ -107,6 +107,7 @@ export function Chat({ documents, onCite, onUpload }: Props) {
   const [thread, setThread] = useState<Thread | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [draft, setDraft] = useState('');
+  const [chosenFile, setChosenFile] = useState('');
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -116,6 +117,8 @@ export function Chat({ documents, onCite, onUpload }: Props) {
   const messages = thread && thread.id === currentId ? thread.messages : [];
   const loading = currentId !== null && thread?.id !== currentId && !error;
   const ready = documents?.some((d) => d.status === 'ready') ?? false;
+  // A chosen file that has been deleted falls back to all files, and the picker shows that.
+  const fileId = documents?.some((d) => d.id === chosenFile) ? chosenFile : '';
   const mine = pending && pending.conversationId === currentId ? pending : null;
   // Replacing or deleting a document changes what is shown for earlier answers.
   const versions = documents?.map((d) => `${d.id}:${d.version}`).join() ?? '';
@@ -164,7 +167,7 @@ export function Chat({ documents, onCite, onUpload }: Props) {
     box.scrollTop = last ? last.offsetTop - 16 : 0;
   }, [currentId, count, mine?.question]);
 
-  async function ask(question: string) {
+  async function ask(question: string, searchIn = fileId) {
     if (!question || pending || !ready) return;
     let id = currentId;
     let accepted = false;
@@ -186,7 +189,7 @@ export function Chat({ documents, onCite, onUpload }: Props) {
       await askQuestion(id, question, (stage) => {
         accepted = true;
         setPending({ conversationId: id, question, stage });
-      });
+      }, searchIn);
     } catch (failure) {
       const code = failure instanceof ApiFailure ? failure.code : '';
       if (current.current === id) setError((failure as Error).message);
@@ -275,7 +278,8 @@ export function Chat({ documents, onCite, onUpload }: Props) {
                 onCite={onCite}
                 onAskAgain={
                   message.superseded && question?.role === 'user' && ready && !pending
-                    ? () => void ask(question.content)
+                    ? // All files: which one was chosen the first time is not kept.
+                    () => void ask(question.content, '')
                     : undefined
                 }
               />
@@ -321,6 +325,27 @@ export function Chat({ documents, onCite, onUpload }: Props) {
             <p role="alert" className="error-box mb-2">
               {error}
             </p>
+          )}
+          {documents && documents.length > 0 && (
+            <div className="mb-2 flex items-center gap-2">
+              <label className="text-muted shrink-0 text-xs" htmlFor="search-in">
+                Search in
+              </label>
+              <select
+                id="search-in"
+                className="field min-w-0 flex-1 truncate py-1 text-sm"
+                value={fileId}
+                onChange={(event) => setChosenFile(event.target.value)}
+              >
+                <option value="">All files</option>
+                {documents.map((d) => (
+                  <option key={d.id} value={d.id} disabled={d.status !== 'ready'}>
+                    {d.name}
+                    {d.status !== 'ready' && (d.status === 'processing' ? ' (processing)' : ' (could not be read)')}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
           <div className="flex items-end gap-2">
             <label className="sr-only" htmlFor="question">

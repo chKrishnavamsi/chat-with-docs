@@ -106,4 +106,6 @@ export const askSchema = z.object({
     .trim()
     .min(1, 'Type a question.')
     .max(MAX_QUESTION_LENGTH, `Questions can be at most ${MAX_QUESTION_LENGTH} characters.`),
+  /** Search only this document. Absent: all of the user's documents. */
+  documentId: z.guid('Choose one of your files.').optional(),
 });

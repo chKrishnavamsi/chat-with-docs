@@ -64,12 +64,13 @@ function identifiers(query: string): string[] {
 }
 
 // One statement, so that every part sees the same version of every document.
-// $1 query vector, $2 keyword query, $3 how many sources at most, $4 identifier patterns.
+// $1 query vector, $2 keyword query, $3 how many sources at most, $4 identifier patterns,
+// $5 the only document to search, or null.
 const SEARCH = `
 WITH ready AS NOT MATERIALIZED (
   SELECT c.id, c.document_id, c.ordinal, c.embedding, c.tsv, c.text
   FROM chunks c JOIN documents d ON d.id = c.document_id
-  WHERE d.status = 'ready'
+  WHERE d.status = 'ready' AND ($5::uuid IS NULL OR d.id = $5::uuid)
 ),
 by_vector AS (
   SELECT id, row_number() OVER (ORDER BY embedding <=> $1::vector, id) AS rank
@@ -139,20 +140,26 @@ JOIN chunks c ON c.id = chosen.id
 JOIN documents d ON d.id = c.document_id
 ORDER BY d.created_at, d.id, c.ordinal`;
 
-/** The user's passages for a question, in reading order. At most opts.limit of them (12, at least 1). */
+/** The user's passages for a question, from all documents or one, in reading order. At most opts.limit of them (12, at least 1). */
 export async function search(
   db: Db,
   embedder: Embedder,
   userId: string,
   query: string,
-  opts: { limit?: number } = {},
+  opts: { limit?: number; documentId?: string } = {},
 ): Promise<Source[]> {
   // Before the transaction: embedding is slow and the database may have a single connection.
   const vector = await embedder.embedQuery(query);
   // Row-level security limits every table here to this user's rows.
   const limit = Math.max(1, opts.limit ?? LIMIT);
   const found = await db.asUser(userId, (q) =>
-    q.query<Source>(SEARCH, [JSON.stringify(vector), anyWord(query), limit, JSON.stringify(identifiers(query))]),
+    q.query<Source>(SEARCH, [
+      JSON.stringify(vector),
+      anyWord(query),
+      limit,
+      JSON.stringify(identifiers(query)),
+      opts.documentId ?? null,
+    ]),
   );
   return found.rows;
 }

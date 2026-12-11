@@ -194,6 +194,14 @@ describe('search', () => {
     expect(texts(await search(db, fixed, alice, 'budget'))).toEqual(['budget ready']);
   });
 
+  test('searches only the chosen document when one is named', async () => {
+    await add(alice, 'a.txt', [{ text: 'budget from a', angle: 0 }]);
+    const b = await add(alice, 'b.txt', [{ text: 'budget from b', angle: 1 }]);
+    expect(texts(await search(db, fixed, alice, 'budget', { documentId: b }))).toEqual(['budget from b']);
+    // Naming another user's document finds nothing.
+    expect(await search(db, fixed, bob, 'budget', { documentId: b })).toEqual([]);
+  });
+
   test('after a replacement only the new text is returned', async () => {
     const embedder = fakeEmbedder();
     const config = loadConfig({});

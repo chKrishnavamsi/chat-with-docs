@@ -237,3 +237,11 @@ the fix.
   fake client could not show it.
 - Caught: the user, then a trace of the real requests.
 - Fix: the review asks for 900, and a rate limit that lifts within 45 s is waited out.
+
+## 2026-12-11, searching one file: "not found" about a file that was never searched
+
+- Wrong: if the chosen file was replaced or deleted while a question was running, the search found
+  nothing and the app saved "I couldn't find this in the file you chose". "Ask again" also reused
+  whatever file the picker showed at that moment.
+- Caught: Opus review, before commit. The tests written with the feature passed.
+- Fix: the chosen file's version is checked when the answer is saved; "Ask again" searches all files.

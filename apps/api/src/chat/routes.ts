@@ -39,7 +39,7 @@ export function chatRouter(deps: chat.ChatDeps): Router {
   router.post('/:id/ask', askLimit, async (req: Request<{ id: string }>, res) => {
     const parsed = askSchema.safeParse(req.body ?? {});
     if (!parsed.success) throw new HttpError(400, 'invalid_input', parsed.error.issues[0]!.message);
-    const { question } = parsed.data;
+    const { question, documentId } = parsed.data;
     const key = `${req.userId}:${req.params.id}`;
     if (answering.has(key)) {
       throw new HttpError(409, 'answer_in_progress', 'This conversation is still answering the last question.');
@@ -47,7 +47,7 @@ export function chatRouter(deps: chat.ChatDeps): Router {
     answering.add(key);
     try {
       // Refusals (404, 429) are plain JSON errors, before the stream starts and before any model call.
-      const earlier = await chat.prepareQuestion(deps, req.userId, req.params.id, question);
+      const earlier = await chat.prepareQuestion(deps, req.userId, req.params.id, question, documentId);
 
       // A closed connection stops the model calls; the answer is still saved for the next visit.
       const controller = new AbortController();
@@ -65,6 +65,7 @@ export function chatRouter(deps: chat.ChatDeps): Router {
       try {
         const message = await chat.answerQuestion(deps, req.userId, req.params.id, question, earlier, {
           signal: controller.signal,
+          documentId,
           onStage: (stage) => send('stage', { stage }),
         });
         send('done', message);
