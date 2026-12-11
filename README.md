@@ -12,8 +12,8 @@ can sign up and upload, but no question will be answered.
 You also need Node 22.13 or newer. No database or Docker.
 
 ```
-git clone <this repository>
-cd <its folder>
+git clone https://github.com/chKrishnavamsi/chat-with-docs.git
+cd chat-with-docs
 copy .env.example .env      (macOS and Linux: cp .env.example .env)
                             open .env and set ANTHROPIC_API_KEY=... (or GROQ_API_KEY=... or GEMINI_API_KEY=...)
 npm start
@@ -106,8 +106,9 @@ What differs from the Anthropic path:
 - **Free limits.** A revision or a quick second question can exceed a minute's allowance, and there is a
   daily one. You then get "the free Groq limit has been reached, try again later".
 
-This path is tested only with a fake client and a stubbed network. **It has not been run against the real
-Groq API**, and the free plan's exact limits were not confirmed.
+This path has been run against the real free tier; see [what was verified](#what-has-and-has-not-been-verified).
+The checker's model allows only 1,000 output tokens a minute there, so a review asks for less, and a
+rate limit that lifts within 45 s is waited out.
 
 ## Running on Gemini at no cost
 
@@ -152,8 +153,14 @@ What differs from the Anthropic path:
   both said so and listed passages. Answered questions took 16 to 52 seconds, so some will time out;
   The limit on Gemini has since been raised to
   120 s (`ANSWER_TIMEOUT_MS` overrides it); the sample questions have not been rerun with it. This is one run on nine questions over small made-up files.
-- **Groq has not been run against the real API** either. Whether its limits leave room for a revision,
-  its answer quality and its latency are unmeasured.
+- **Groq, free tier (2026-12-11):** with 65 s between questions, `npm run eval` passed 7 of 9. The two
+  failures hit the rate limit and said so; no answer was wrong. Answers took 1 to 5 seconds. In later
+  use, a real two-column PDF showed that the limit makes a revised answer slow (about 30 s), and a
+  second question straight afterwards can still fail. The nine questions have not been rerun since
+  the fix for that limit.
+- **Two-column pages are not always read column by column.** Where in doubt the page is read straight
+  across, because splitting a table is worse. This mixed a sidebar into the main text on a real file;
+  the checker caught the wrong claim.
 - **Claude has not been run against the real API**: no Anthropic key was available. That path is
   tested with a fake client, so its quality, latency and cost are unmeasured.
 - Run for real, with the real local embedding model: install, build, start and upload of the samples,
